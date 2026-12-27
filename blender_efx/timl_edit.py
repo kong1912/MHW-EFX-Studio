@@ -36,7 +36,11 @@ class _ChannelbagFCurvesProxy:
         self._fcs = channelbag.fcurves
 
     def new(self, data_path, index=0, action_group=""):
-        return self._fcs.new(data_path, index=index, group_name=action_group)
+        try:
+            return self._fcs.new(data_path, index=index, group_name=action_group)
+        except TypeError:
+            # Blender 4.4 / 4.5 ActionChannelbagFCurves.new() does not accept group_name
+            return self._fcs.new(data_path, index=index)
 
     def find(self, data_path, index=0):
         return self._fcs.find(data_path, index=index)
