@@ -26,8 +26,9 @@ glue 完成：
     colorRate(+Jitter) /        两者各自的倍率
     emissiveColorRate(+Jitter)
 
-affectedByLight / shadowCastBitflag / tracking_flags / enableIntensity* 均为渲染管线开关，
-预览中没有对应实现，不参与计算；`epv_color_slot1/2` 仅记录 note。
+`shadowCastBitflag` 的位 0（绘制模型）关闭时不绘制网格；位 1（绘制阴影）等其余位预览不实现。
+affectedByLight / tracking_flags / enableIntensity* 均为渲染管线开关，预览中没有对应实现，不参与
+计算；`epv_color_slot1/2` 仅记录 note。
 
 维护约束：
 - 带 TIML 的属性必须在 `build_render` 中逐帧重新求值 rotation / scale / color。常见的淡入淡出
@@ -47,7 +48,7 @@ from ..rng import jitter, jitter_int
 from ..stages import RENDER_BODY
 from ..state import RenderItem, Vec3
 from ..vecmath import ROT_ORDER_TRANSFORM, rot_order_name
-from ._common import epv_note, pick_color, roll_rgba
+from ._common import epv_note, pick_color, roll_rgba, with_offset
 
 
 @register(MESH)
@@ -72,34 +73,44 @@ class Mesh(Behavior):
         f = em.f(MESH, p)
         if f is None:
             return
-        mode = em.config.jitter_mode
+        p.rolled["me_draw"] = bool(f.i("shadowCastBitflag", 1) & 0x01)
 
         rb, ra = f.xyz_lo("rotation"), f.xyz_hi("rotation")
-        p.rolled["me_rot"] = Vec3(jitter(rb.x, ra.x, rng, mode),
-                                  jitter(rb.y, ra.y, rng, mode),
-                                  jitter(rb.z, ra.z, rng, mode))
+        p.rolled["me_rot"] = Vec3(jitter(rb.x, ra.x, rng),
+                                  jitter(rb.y, ra.y, rng),
+                                  jitter(rb.z, ra.z, rng))
         p.rolled["me_order"] = rot_order_name(f.i("rotationOrder"), ROT_ORDER_TRANSFORM)
 
         sb, sa = f.xyz_lo("scale"), f.xyz_hi("scale")
-        g = jitter(f.get("global_scale", 1.0), f.get("global_scale_jitter"), rng, mode)
-        p.rolled["me_scale"] = Vec3(jitter(sb.x, sa.x, rng, mode) * g,
-                                    jitter(sb.y, sa.y, rng, mode) * g,
-                                    jitter(sb.z, sa.z, rng, mode) * g)
+        g = jitter(f.get("global_scale", 1.0), f.get("global_scale_jitter"), rng)
+        sx, sy, sz = (jitter(sb.x, sa.x, rng), jitter(sb.y, sa.y, rng),
+                      jitter(sb.z, sa.z, rng))
+        p.rolled["me_scale"] = Vec3(sx * g, sy * g, sz * g)
+        if self._has_tracks:
+            # 三轴 scale / rotation 是 XYZ 字段，不能按字段名取，偏移单独存
+            rot = p.rolled["me_rot"]
+            p.rolled["me_off"] = {
+                "scale": Vec3(sx - sb.x, sy - sb.y, sz - sb.z),
+                "rotation": Vec3(rot.x - rb.x, rot.y - rb.y, rot.z - rb.z),
+                "global_scale": g - f.get("global_scale", 1.0),
+            }
 
         p.rolled["me_viscon"] = jitter_int(f.get("visconIndex"),
-                                           f.get("visconIndexJitter"), rng, mode)
+                                           f.get("visconIndexJitter"), rng)
 
         p.rolled["me_rgba"], p.rolled["me_coff"] = roll_rgba(
             f, rng, em.config, disable="disableAllColorRange")
         p.rolled["me_rate"] = jitter(f.get("colorRate", 1.0), f.get("colorRateJitter"),
-                                     rng, mode)
+                                     rng)
+        if self._has_tracks:
+            p.rolled["me_off"]["colorRate"] = p.rolled["me_rate"] - f.get("colorRate", 1.0)
 
         if f.i("useEmissiveColor"):
             (er, eg, eb, ea), eoff = roll_rgba(
                 f, rng, em.config, "emissiveColor", "emissiveColorRange",
                 gate="useEmissiveColorRange", disable="disableAllColorRange")
             rate = jitter(f.get("emissiveColorRate", 1.0),
-                          f.get("emissiveColorRateJitter"), rng, mode)
+                          f.get("emissiveColorRateJitter"), rng)
             p.rolled["me_emissive"] = (er * rate, eg * rate, eb * rate, ea)
             p.rolled["me_ecoff"] = eoff
         else:
@@ -110,15 +121,18 @@ class Mesh(Behavior):
         rolled = p.rolled
         if "me_rgba" not in rolled:
             return item
+        if not rolled.get("me_draw", True):
+            return RenderItem(kind="NONE")     # 只画阴影或全部关闭，预览不画网格
 
         if self._has_tracks:
             f = em.f(MESH, p)
-            rot = f.xyz_lo("rotation")
-            sb = f.xyz_lo("scale")
-            g = f.get("global_scale", 1.0)
+            off = rolled.get("me_off") or {}
+            rot = f.xyz_lo("rotation") + off.get("rotation", Vec3())
+            sb = f.xyz_lo("scale") + off.get("scale", Vec3())
+            g = with_offset(f, "global_scale", off)
             s = Vec3(sb.x * g, sb.y * g, sb.z * g)
             r0, g0, b0, a0 = pick_color(f, rolled.get("me_coff"))
-            rate = f.get("colorRate", 1.0)
+            rate = with_offset(f, "colorRate", off)
             if f.i("useEmissiveColor"):
                 er, eg, eb, ea = pick_color(f, rolled.get("me_ecoff"),
                                             "emissiveColor", "emissiveColorRange")

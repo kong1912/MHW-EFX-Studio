@@ -70,6 +70,45 @@ def _friendly_name(ori_name: str, type_name: str = "") -> str:
 
 
 
+# 绘制被 TIML 驱动的字段时置真：字段画进灰显子布局，TIML 按钮改由外层单独绘制。
+_TIML_LOCK = {"on": False}
+
+
+def _field_timl_animated(type_name: str, ori_name: str, item=None) -> bool:
+    if not type_name:
+        return False
+    try:
+        from . import timl_tracks as _tt
+        return _tt.field_animated(type_name, ori_name, item)
+    except Exception:
+        return False
+
+
+def _timl_lockable(draw_fn):
+    """字段已有 TIML 轨道时灰显整个字段，只保留可点击的 TIML 按钮。
+
+    被包装函数的签名为 ``(layout, item, type_name, ...)``，type_name 可按关键字传入。
+    """
+    import functools
+
+    @functools.wraps(draw_fn)
+    def wrapper(layout, item, *args, **kw):
+        type_name = kw.get("type_name", args[0] if args else "")
+        if _TIML_LOCK["on"] or not _field_timl_animated(type_name, item.ori_name, item):
+            return draw_fn(layout, item, *args, **kw)
+        outer = layout.row(align=True)
+        inner = outer.column(align=True)
+        inner.enabled = False
+        _TIML_LOCK["on"] = True
+        try:
+            draw_fn(inner, item, *args, **kw)
+        finally:
+            _TIML_LOCK["on"] = False
+        from . import timl_tracks as _tt
+        _tt.draw_field_timl_buttons(outer, type_name, item.ori_name, item)
+    return wrapper
+
+
 def _draw_field_row_buttons(row, type_name: str, ori_name: str,
                             item=None, timl: bool = True,
                             anno_name: str = "") -> None:
@@ -87,7 +126,7 @@ def _draw_field_row_buttons(row, type_name: str, ori_name: str,
         )
         op.type_name = type_name
         op.field_name = _aname
-    if timl:
+    if timl and not _TIML_LOCK["on"]:
         try:
             from . import timl_tracks as _tt
             _tt.draw_field_timl_buttons(row, type_name, ori_name, item)
@@ -112,7 +151,8 @@ def reorder_items_for_display(type_name: str, items):
         from ..efx_format.field_order import display_anchors
     except ImportError:
         return list(items)
-    return _lm.reorder_units(items, display_anchors(type_name))
+    from .field_groups import arrange_groups
+    return arrange_groups(type_name, _lm.reorder_units(items, display_anchors(type_name)))
 
 
 def addon_prefs():
@@ -163,6 +203,7 @@ def _draw_value_jitter_pair(layout, vitem, jitem, type_name: str = "", label_ove
     row.scale_y = 1.1
     row.use_property_split = False
     split = row.split(factor=0.45)
+    split.enabled = not _field_timl_animated(type_name, vitem.ori_name, vitem)
     split.label(text=fname)
     sub = split.row(align=True)
     sub.prop(vitem, vattr, text=lbl_a)
@@ -191,8 +232,10 @@ def _draw_axis_group(layout, type_name: str, group, item_by_name: dict):
         row = layout.row(align=True)
         row.scale_y = 1.1
         row.use_property_split = False
-        row.label(text=axis_label, icon="BLANK1")
-        vals = row.row(align=True)
+        axis = row.row(align=True)
+        axis.enabled = not _field_timl_animated(type_name, base, vitem)
+        axis.label(text=axis_label, icon="BLANK1")
+        vals = axis.row(align=True)
         if jitem is not None:
             jattr = _SCALAR_PROP_ATTR[jitem.data_type]
             vals.prop(vitem, vattr, text=T("field.static"))
@@ -281,6 +324,7 @@ def _bitmask_field(type_name: str, ori_name: str):
     return None
 
 
+@_timl_lockable
 def _draw_field_item(layout, item, type_name: str = "", label_override=None, obj=None,
                      anno_name: str = ""):
     """
@@ -363,20 +407,18 @@ def _draw_field_item(layout, item, type_name: str = "", label_override=None, obj
         _draw_field_row_buttons(row, type_name, item.ori_name, item=item, anno_name=_anno)
         return
 
-    # EnumVec3 以三个轴向下拉控件显示。
+    # EnumVec3 在同一行画 X/Y/Z 三个下拉。
     if (dtype == "INT3" and not item.read_only
             and _field_is_enum_vec3(type_name, item.ori_name)):
-        title = layout.row(align=True)
-        title.scale_y = 1.1
-        title.use_property_split = False
-        title.label(text=fname)
-        _draw_field_row_buttons(title, type_name, item.ori_name, item=item, anno_name=_anno)
-        for axis, prop in (("X", "enum_vec3_x"), ("Y", "enum_vec3_y"), ("Z", "enum_vec3_z")):
-            r = layout.row(align=True)
-            r.scale_y = 1.1
-            r.use_property_split = False
-            r.label(text=axis, icon="BLANK1")
-            r.prop(item, prop, text="")
+        row = layout.row(align=True)
+        row.scale_y = 1.1
+        row.use_property_split = False
+        split = row.split(factor=0.45)
+        split.label(text=fname)
+        axes = split.row(align=True)
+        for prop in ("enum_vec3_x", "enum_vec3_y", "enum_vec3_z"):
+            axes.prop(item, prop, text="")
+        _draw_field_row_buttons(row, type_name, item.ori_name, item=item, anno_name=_anno)
         return
 
     # FLOAT6 分量按 X/Y/Z 的固定值与随机值配对。
@@ -389,7 +431,8 @@ def _draw_field_item(layout, item, type_name: str = "", label_override=None, obj
         _draw_field_row_buttons(title_row, type_name, item.ori_name, item=item, anno_name=_anno)
 
         # rangeXYZ 使用 offset/size，而非 static/random 语义。
-        if type_name == "EMITTERSHAPE3D" and item.ori_name == "rangeXYZ":
+        if (type_name, item.ori_name) in (("EMITTERSHAPE3D", "rangeXYZ"),
+                                          ("LIGHTNING", "terminal_rangeXYZ")):
             lbl_a, lbl_b = T("field.offset"), T("field.size")
         else:
             lbl_a, lbl_b = T("field.static"), T("field.random")
@@ -572,6 +615,43 @@ def _draw_bitmask_bit_row(layout, item, type_name, bit_index, label, *, anno_nam
                                  anno_name=anno_name or item.ori_name)
 
 
+def _draw_toggle_pair_row(layout, type_name, first, second):
+    """两个开关画在同一行，后者在前者关闭时置灰。
+
+    每项为 (item, 位序号或 None, 标签, 注释键)；位序号为 None 时按 Bool 字段画。
+    """
+    row = layout.row(align=True)
+    row.scale_y = 1.1
+    row.use_property_split = False
+    first_on = True
+    for k, (it, bit, label, anno) in enumerate((first, second)):
+        sub = row.row(align=True)
+        if k == 1:
+            sub.active = first_on
+        if bit is None:
+            sub.prop(it, "bool_proxy", text=label)
+            on = bool(it.bool_proxy)
+        else:
+            sub.prop(it, "bitmask_bools", index=bit, text=label)
+            on = bool(it.bitmask_bools[bit])
+        _draw_field_row_buttons(sub, type_name, it.ori_name, item=it, timl=False,
+                                 anno_name=anno)
+        if k == 0:
+            first_on = on
+
+
+def _draw_group_bit_rows(layout, item_by_name, type_name, rows, zh):
+    """画 field_groups 里的位行：一项画单行，两项画成同一行的一对开关。"""
+    got = [(item_by_name.get(f), b, z if zh else e, a) for f, b, z, e, a in rows]
+    got = [g for g in got if g[0] is not None]
+    if len(got) == 2:
+        _draw_toggle_pair_row(layout, type_name, got[0], got[1])
+        return
+    for it, bit, label, anno in got:
+        _draw_bitmask_bit_row(layout, it, type_name, bit, label, anno_name=anno)
+
+
+@_timl_lockable
 def _draw_tubelight_int_as_color(layout, item, type_name, label):
     """headColor/tailColor：打包 RGBA 颜色选择器。"""
     row = layout.row(align=True)
@@ -586,6 +666,7 @@ def _draw_tubelight_int_as_color(layout, item, type_name, label):
 
 
 
+@_timl_lockable
 def _draw_shadersettings_preset_id(layout, item, type_name, label):
     """presetId：预设名字符串输入框 + 已知名字下拉。"""
     row = layout.row(align=True)
@@ -685,6 +766,7 @@ _PTB_VECTOR_PROPS = {
 }
 
 
+@_timl_lockable
 def _draw_ptb_vector_row(layout, item, type_name, label):
     """PTBEHAVIOR 的非颜色小数组（vector2/3/4、2×int32）：一行画完。"""
     prop, n = _PTB_VECTOR_PROPS[item.data_type]
@@ -699,6 +781,7 @@ def _draw_ptb_vector_row(layout, item, type_name, label):
     _draw_field_row_buttons(row, type_name, item.ori_name, item=item, anno_name=item.hint_name)
 
 
+@_timl_lockable
 def _draw_ptb_float4_as_color(layout, item, type_name, label):
     """PTBEHAVIOR 的 4×float32 颜色参数（mColor）：色块 + A 滑块。
 
@@ -1083,10 +1166,11 @@ def _draw_attribute_fields_content(layout, context, obj=None):
                     j = int(it.ori_name.split("_", 1)[1])
                     _material_groups.setdefault(j, {})["name_item"] = it
                 elif it.ori_name.startswith("slotpath_"):
+                    # 名字为 slotpath_{j}_{t} 或重复 t 时的 slotpath_{j}_{t}_{n}
                     _, j_str, t_str = it.ori_name.split("_", 2)
                     j = int(j_str)
                     _material_groups.setdefault(j, {}).setdefault("slots", []).append(
-                        (int(t_str), it)
+                        (int(t_str.split("_")[0]), it)
                     )
                 elif it.ori_name.startswith("matparam_"):
                     _, j_str, t_str = it.ori_name.split("_", 2)
@@ -1173,14 +1257,11 @@ def _draw_attribute_fields_content(layout, context, obj=None):
             # ctc 风格：字段列表包在 box 里，用 column 统一管理行高
             box = layout.box()
             col = box.column(align=True)
-            # 属性类型名称区块标题行（含 dirty 标记）
+            # 属性类型名称区块标题行
             title_row = col.row(align=True)
             title_row.scale_y = 1.0
             block_title = type_name if type_name else f"Hash {bp.type_hash_str}"
-            if bp.efx_dirty:
-                title_row.label(text=f"{block_title}  ● {T('common.modified')}", icon="MODIFIER")
-            else:
-                title_row.label(text=block_title, icon="MODIFIER")
+            title_row.label(text=block_title, icon="MODIFIER")
             # MATERIAL（Phase C）：材质槽编辑器（增删材质槽 + 类型下拉 + 贴图路径填/清）
             if _material_groups is not None:
                 _draw_material_editor(col, context, _material_groups)
@@ -1223,6 +1304,7 @@ def _draw_attribute_fields_content(layout, context, obj=None):
             from .field_labels import is_reserved_fill as _irf
             _show_all_fields = getattr(context.scene, "efx_show_all_fields", False)
             _has_vis_rules = type_name in _fv.FIELD_VISIBILITY
+            _has_dim_rules = type_name in _fv.FIELD_DIM
 
             def _mode_getter(fname, _ibn=_item_by_name, _rd=_fld._enum_backing_read):
                 _it = _ibn.get(fname)
@@ -1260,6 +1342,13 @@ def _draw_attribute_fields_content(layout, context, obj=None):
             _adv_body_col = col.column(align=True)
             _adv_count = 0
 
+            from . import field_groups as _fg
+            from .i18n import get_lang as _get_lang_grp
+            _zh_grp = _get_lang_grp() == "ZH"
+            _sections_drawn = set()
+            _common_rows_seen = False
+            _prev_row_grouped = False
+
             i = 0
             while i < n:
                 item = items[i]
@@ -1272,6 +1361,14 @@ def _draw_attribute_fields_content(layout, context, obj=None):
                 if item.ori_name.startswith("__") and item.ori_name.endswith("__"):
                     i += 1
                     continue
+                # 跨类型字段分组（field_groups.py）：组标题和从位掩码拆出的总开关画在
+                # 隐藏判定之前——组首行字段被总开关隐藏时，标题和开关仍要可见。
+                _grp = None if _color_only else _fg.group_led_by(type_name, item.ori_name)
+                if _grp is not None:
+                    _common_col.separator(factor=1.0)
+                    _draw_section_header(_common_col, _zh_grp, *_grp.header)
+                    _draw_group_bit_rows(_common_col, _item_by_name, type_name,
+                                         _fg.lead_bit_rows(_grp, type_name), _zh_grp)
                 # TRANSFORM3D / SPAWN：从位掩码里拆出来、挪到别的字段前面当门控开关的
                 # 勾选框，必须画在"模式过滤隐藏判定"**之前**——它们门控的字段（velocity/
                 # modifier 组、spawnFrame）关着的时候会被下面那条隐藏判定跳过，如果勾选
@@ -1335,6 +1432,27 @@ def _draw_attribute_fields_content(layout, context, obj=None):
                         i += 1
                         continue
                     _tcol = _adv_body_col
+                # 类型内分段（field_groups.TYPE_SECTIONS）：本段第一个画进常用区的字段之前
+                # 画组标题；前面已有常用行时先画分隔线。
+                # 组后面紧跟不属于任何组的字段时，先画分隔线，免得它看起来像组的最后一行。
+                if _tcol is _common_col and not _color_only:
+                    _sk = _fg.section_of(type_name, item.ori_name)
+                    if _sk is not None and _sk not in _sections_drawn:
+                        if _common_rows_seen:
+                            _common_col.separator(factor=1.0)
+                        _draw_section_header(_common_col, _zh_grp,
+                                             *_fg.section_header(type_name, _sk))
+                        _sections_drawn.add(_sk)
+                    _grouped_now = _fg.is_grouped(type_name, item.ori_name)
+                    if _prev_row_grouped and not _grouped_now:
+                        _common_col.separator(factor=1.0)
+                    _prev_row_grouped = _grouped_now
+                    _common_rows_seen = True
+                # 置灰：字段照常显示、可编辑，但当前不生效（field_visibility.FIELD_DIM）
+                if (_has_dim_rules and not _color_only
+                        and _fv.field_dimmed(type_name, item.ori_name, _mode_getter)):
+                    _tcol = _tcol.column(align=True)
+                    _tcol.active = False
                 # 虚拟轴向组合控件（AXIS_GROUPS）：分组首字段触发整组绘制，其余成员跳过
                 if item.ori_name in _axis_group_at:
                     _draw_axis_group(_tcol, type_name, _axis_group_at[item.ori_name], _item_by_name)
@@ -1423,20 +1541,20 @@ def _draw_attribute_fields_content(layout, context, obj=None):
                     _op.field = item.ori_name
                     i += 1
                     continue
-                # RIBBONBLADE：head.*/tailEnd.*（EPVColorSlot 嵌套字段）统一加
-                # [Head]/[Tail] 前缀标签，避免内层 "head" 字段跟外层槽位名撞车看不清。
+                # RIBBONBLADE：head.*/tailEnd.*（EPVColorSlot 嵌套字段）按子字段名显示；
+                # 头部/尾部由分段标题区分。
                 if _is_ribbonblade and "." in item.ori_name and item.ori_name.split(".", 1)[0] in ("head", "tailEnd"):
-                    _slot_key, _sub_key = item.ori_name.split(".", 1)
+                    _sub_key = item.ori_name.split(".", 1)[1]
                     from .i18n import get_lang as _get_lang_rb
                     _zh_rb = _get_lang_rb() == "ZH"
-                    _prefix_rb = ("[头部]" if _zh_rb else "[Head]") if _slot_key == "head" else ("[尾部]" if _zh_rb else "[Tail]")
                     _sub_overrides_rb = {
-                        "epvColorSlot": ("EPV 颜色槽" if _zh_rb else "EPV Color Slot"),
+                        "epvColorSlot": ("颜色修正槽位" if _zh_rb else "Correct Color No"),
                         "color1":       ("颜色" if _zh_rb else "Color"),
                         "color2":       ("颜色范围" if _zh_rb else "Color Range"),
+                        "size":         ("宽度倍率" if _zh_rb else "Width Scale"),
                     }
                     _sub_lbl_rb = _sub_overrides_rb.get(_sub_key) or _friendly_name(_sub_key, type_name)
-                    _draw_field_item(_tcol, item, type_name=type_name, label_override=f"{_prefix_rb} {_sub_lbl_rb}", obj=obj)
+                    _draw_field_item(_tcol, item, type_name=type_name, label_override=_sub_lbl_rb, obj=obj)
                     i += 1
                     continue
                 # RGBFIRE：分组小标题/分隔线 + 组内简化标签（见上方函数/表注释；
@@ -1507,6 +1625,25 @@ def _draw_attribute_fields_content(layout, context, obj=None):
                                               label_override=_lbl_text, obj=obj)
                             i += 1
                         continue
+                # 跨类型字段分组：位掩码被分组接管后，自身位置只画剩下的位；
+                # 成对的两个开关画成一行。
+                _own_rows = _fg.own_bit_rows(type_name, item.ori_name)
+                if _own_rows is not None:
+                    _draw_group_bit_rows(_tcol, _item_by_name, type_name, _own_rows, _zh_grp)
+                    i += 1
+                    continue
+                _pair = _fg.paired_partner(type_name, item.ori_name)
+                if _pair is not None and _item_by_name.get(_pair[1]) is not None:
+                    _second = _item_by_name[_pair[1]]
+                    _draw_toggle_pair_row(
+                        _tcol, type_name,
+                        (item, None, _fg.row_label(type_name, _pair[0], _zh_grp), _pair[0]),
+                        (_second, None, _fg.row_label(type_name, _pair[1], _zh_grp), _pair[1]))
+                    i += 1
+                    continue
+                if _fg.is_paired_follower(type_name, item.ori_name):
+                    i += 1
+                    continue
                 # SPAWN：spawnFlags 6 个位拆开平铺——UseSpawnFrame(bit5) 单独挪到
                 # spawnFrame 上面当门控（field_visibility.py 已配置 spawnFrame/-Jitter
                 # 只在它打开时显示），其余 5 位留在 spawnFlags 原本的字节位置。
@@ -1527,6 +1664,7 @@ def _draw_attribute_fields_content(layout, context, obj=None):
                     i += 1
                     continue
                 # value + jitter 配对（位置性：下一个是同类型 jitter 标量）
+                _glbl = None if _color_only else _fg.row_label(type_name, item.ori_name, _zh_grp)
                 nxt = items[i + 1] if i + 1 < n else None
                 if (nxt is not None
                         and item.data_type in _SCALAR_PROP_ATTR
@@ -1534,11 +1672,16 @@ def _draw_attribute_fields_content(layout, context, obj=None):
                         and not item.ori_name.startswith("__")
                         and nxt.data_type == item.data_type
                         and _is_matching_jitter(item.ori_name, nxt.ori_name)):
-                    _draw_value_jitter_pair(_tcol, item, nxt, type_name=type_name)
+                    _draw_value_jitter_pair(_tcol, item, nxt, type_name=type_name,
+                                            label_override=_glbl)
                     i += 2
-                    continue
-                _draw_field_item(_tcol, item, type_name=type_name, obj=obj)
-                i += 1
+                else:
+                    _draw_field_item(_tcol, item, type_name=type_name, obj=obj,
+                                     label_override=_glbl)
+                    i += 1
+                _after_rows = None if _color_only else _fg.bit_rows_after(type_name, item.ori_name)
+                if _after_rows:
+                    _draw_group_bit_rows(_tcol, _item_by_name, type_name, _after_rows, _zh_grp)
 
             # 「高级」折叠头回填：循环跑完才知道计数，但 _adv_hdr_col 的槽位在循环前
             # 就占好了，所以它仍然渲染在高级字段之前。
@@ -1617,15 +1760,18 @@ class EFX_PT_entry(bpy.types.Panel):
 
         # ── 骨架选择器 + 刷新特效体位置（按 TRANSFORM3D + jointNo 绑定骨骼摆位）─
         layout.prop(context.scene, "efx_armature", text=T("entry.armature"))
-        layout.prop(context.scene, "efx_anchor_placement", text=T("entry.anchor_placement"))
+        layout.prop(context.scene, "efx_t3d_writeback", text=T("entry.t3d_writeback"))
         layout.prop(context.scene, "efx_blender_coords", text=T("entry.blender_coords"))
         row = layout.row(align=True)
         row.operator("efx.sync_transform_to_view",
                      text=T("entry.sync_transform"), icon="ORIENTATION_GLOBAL")
         row.operator("efx.validate", text=T("validate.run_btn"), icon="CHECKMARK")
 
-        layout.operator("efx.add_mhw_vfx_workspace",
-                         text=T("entry.add_workspace"), icon="WORKSPACE")
+        row = layout.row(align=True)
+        row.operator("efx.add_mhw_vfx_workspace",
+                     text=T("entry.add_workspace"), icon="WORKSPACE")
+        row.operator("efx.reload_all_effects",
+                     text=T("entry.reload_all"), icon="FILE_REFRESH")
 
 
 
@@ -1737,9 +1883,12 @@ def _draw_add_attribute_block(layout, context):
 
     # 「常用但缺失」建议：按该 entry 的渲染主体线，列出官方通常还会带、但这里没有的
     # 属性，一键补上（插到规范顺序位）。纯建议，不是校验——见
-    # efx_format/categories.py::suggest_missing_attributes。
+    # efx_format/categories.py::suggest_missing_attributes。默认收起，勾选才列出。
     if targets:
-        _draw_suggested_attributes(layout, targets[0])
+        layout.prop(wm, "efx_show_suggested_attributes",
+                    text=T("attribute.suggest_toggle"))
+        if wm.efx_show_suggested_attributes:
+            _draw_suggested_attributes(layout, targets[0])
 
     # 全局模糊搜索新增：不用先猜类型归在哪个分类，键盘打字过滤全部 72 个预设。
     layout.operator("efx.attribute_add_search", text=T("attribute.search_add"), icon="VIEWZOOM")

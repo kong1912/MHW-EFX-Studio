@@ -225,7 +225,7 @@ class Particle(object):
 
         self.age = 0
         self.life = 0           # 由 LIFE behavior 在 spawn 时写；0 = 尚未设定
-        self.delay_left = 0     # SPAWN.spawnWaitFrame
+        self.delay_left = 0     # SPAWN.particleDelayFrame
         self.alive = True
 
         self.pos = Vec3()
@@ -250,7 +250,7 @@ class Particle(object):
 
     @property
     def active(self):
-        """已出生且过了 spawnWaitFrame；只有 active 的粒子参与 step 与渲染。"""
+        """已出生且过了 particleDelayFrame；只有 active 的粒子参与 step 与渲染。"""
         return self.alive and self.delay_left <= 0
 
     def __repr__(self):
@@ -314,7 +314,9 @@ class RenderItem(object):
         #: 序列帧的翻转与 90° 旋转塞不进一个矩形，故由 UVSEQUENCE 写这里。
         #: None 表示没有序列帧信息，照 uv_rect 用整张图。
         self.uv_corners = None
-        self.blend = "ALPHA"                 # 'ALPHA' | 'ADDITIVE' | 'MULTIPLY'
+        #: 'ALPHA' | 'ADDITIVE' | 'OPAQUE' | 'INV_MULTIPLY' | 'MULTIPLY'（SHADERSETTINGS）
+        #: 或 'REFRACT' | 'REFRACT_ADD'（REFRACTION）
+        self.blend = "ALPHA"
         self.tex_key = None                  # 贴图标识，由 glue 层解释
 
         #: 条带顶点串 `[(pos, half_width, alpha_mul), ...]`，从尾到头。

@@ -15,12 +15,15 @@
 
 Coef 不大于 0 时按 1 计。缩放以 U=0 / V=0 为锚点，不绕贴图中心。
 
-uv1 与 uv2 两套通道共用同一批贴图，布局相同，启用开关分别为 `uv1_unknFlag` 与 `uv2_enable`
-（字段名不对称）。两套同时启用时叠加：**偏移相加，缩放相乘**；均未启用时按 uv1 处理。
+uv1 与 uv2 两套通道布局相同。uv1 恒生效，uv2 由 `uv2_enable` 开启。带第二套 UV 的网格上两者
+分管两套 UV：uv1 → 第一套（底色、自发光），uv2 → 第二套（mrl3 的 AlphaMap 不用第一套 UV 时
+的遮罩），分通道结果写 `item.extra["uv_xform_ch"]`。其余情况两套作用在同一套 UV 上叠加：
+**偏移相加，缩放相乘**，结果写 `uv_xform`。
 时间基准由 `SimConfig.uvc_clock` 决定，默认取粒子自身的年龄。
 
 输出 `item.extra["uv_xform"] = (su, sv, ou, ov)`，由 glue 变换顶点 UV：
-`uv' = uv × (su, sv) + (ou, ov)`。没有贴图的渲染路径不含 UV，本属性在这些路径上不生效。
+`uv' = uv × (su, sv) + (ou, ov)`。这组值在游戏 UV 空间（v 向下）；V 翻转过的 UV 要先经
+`flip_v_xform` 换算。没有贴图的渲染路径不含 UV，本属性在这些路径上不生效。
 
 flowmap 字段组与渲染体上的同名字段同义，相位与强度沿用 `_flowmap` 的算法，开关是
 `enableFlowmap`，没有「播放一次后停止」位。流动贴图本身不在本属性里，由 glue 从同一 Entry 的
@@ -48,14 +51,9 @@ def _comp(vec, i, default=0.0):
         return default
 
 
-def channel_names(uv1_flag, uv2_enable):
+def channel_names(uv2_enable):
     """返回参与计算的通道前缀。"""
-    names = []
-    if uv1_flag:
-        names.append("uv1")
-    if uv2_enable:
-        names.append("uv2")
-    return names or ["uv1"]
+    return ["uv1", "uv2"] if uv2_enable else ["uv1"]
 
 
 def roll_channels(raw, names, rng=None, mode=None):
@@ -72,7 +70,7 @@ def roll_channels(raw, names, rng=None, mode=None):
                 v = raw(pre + suffix)
                 base = _comp(v, i, dflt)
                 if rng is not None:
-                    base = jitter(base, _comp(v, i + 1), rng, mode)
+                    base = jitter(base, _comp(v, i + 1), rng)
                 vals.append(base)
             axes.append(tuple(vals))
         chans.append(tuple(axes))
@@ -106,6 +104,16 @@ def uv_xform(chans, frames, fps):
     return su, sv, ou, ov
 
 
+def flip_v_xform(xf):
+    """把游戏 UV 空间的 `(su, sv, ou, ov)` 换到 V 翻转（v' = 1 − v）的 UV 空间。
+
+    翻转空间里 V 的偏移、速度方向和缩放锚点都随之反向：
+    `1 − ((1 − v)·sv + ov) = v·sv + (1 − sv − ov)`。
+    """
+    su, sv, ou, ov = xf
+    return su, sv, ou, 1.0 - sv - ov
+
+
 @register(UVCONTROL)
 class UVControl(Behavior):
     """RENDER_MOD 阶段计算 UV 的缩放、偏移与流动贴图位移并写入渲染项，实际变换由 glue 完成。"""
@@ -117,23 +125,22 @@ class UVControl(Behavior):
         f = em.f(UVCONTROL, p)
         if f is None:
             return
-        mode = em.config.jitter_mode
-        names = channel_names(f.i("uv1_unknFlag"), f.i("uv2_enable"))
-        p.rolled["uvc"] = roll_channels(f.raw, names, rng, mode)
+        names = channel_names(f.i("uv2_enable"))
+        p.rolled["uvc"] = roll_channels(f.raw, names, rng)
 
         if not f.i("enableFlowmap"):
             return
-        strength = jitter(f.get("flowmapStrength"), f.get("flowmapStrengthJitter"), rng, mode)
+        strength = jitter(f.get("flowStrength"), f.get("flowStrengthJitter"), rng)
         if not strength:
             return              # 强度为 0 时无位移
         p.rolled[FLOW_KEY] = (
-            jitter(f.get("flowmapSpeed"), f.get("flowmapSpeedJitter"), rng, mode),
+            jitter(f.get("flowSpeed"), f.get("flowSpeedJitter"), rng),
             strength,
-            jitter(f.get("flowmapSpeedCoef", 1.0), f.get("flowmapSpeedCoefJitter"), rng, mode)
+            jitter(f.get("flowSpeedCoef", 1.0), f.get("flowSpeedCoefJitter"), rng)
             or 1.0,
-            jitter(f.get("flowmapStrengthCoef", 1.0), f.get("flowmapStrengthCoefJitter"),
-                   rng, mode) or 1.0,
-            False)
+            jitter(f.get("flowStrengthCoef", 1.0), f.get("flowStrengthCoefJitter"),
+                   rng) or 1.0,
+            False, False)
 
     def build_render(self, p, em, view, item):
         if item is None or item.kind == "NONE":
@@ -147,7 +154,10 @@ class UVControl(Behavior):
         cfg = em.config
         frames = (em.frame if getattr(cfg, "uvc_clock", "particle_age") == "emitter_frame"
                   else p.age)
-        xf = uv_xform(chans, frames, getattr(cfg, "fps", 60))
+        fps = getattr(cfg, "fps", 60)
+        # 分通道的变换：带第二套 UV 的网格上 uv1 与 uv2 各管一套，glue 按需取用
+        item.extra["uv_xform_ch"] = tuple(uv_xform([c], frames, fps) for c in chans)
+        xf = uv_xform(chans, frames, fps)
         if xf == (1.0, 1.0, 0.0, 0.0):
             return item                 # 中性值不写入，glue 无需逐顶点计算
         item.extra["uv_xform"] = xf

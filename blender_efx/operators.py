@@ -65,6 +65,7 @@ class EFX_OT_import(bpy.types.Operator, ImportHelper):
     import_meshes: BoolProperty(
         name="Import referenced meshes (mod3)",
         description="同时把每个 MESH 属性引用的 mod3（含 mrl3 与材质）经 MHW Model Editor 导入并绑定到预览。"
+                    "网格挂在对应 MESH 属性下，所在集合默认隐藏，需要时在大纲里点开。"
                     "需安装 Model Editor。提取根目录默认从 efx 位置向上自动找 nativePC，找不到时再用下方 Chunk Root",
         default=False,
         options={"SKIP_SAVE"},
@@ -80,10 +81,8 @@ class EFX_OT_import(bpy.types.Operator, ImportHelper):
 
     # 颜色模式隐藏非颜色内容，但保留完整对象树用于导出。
     import_only_colors: BoolProperty(
-        name="Import Only Colors",
-        description="只暴露含颜色/亮度字段的 entry 与 attribute，其余内容（结构编辑/TIML/"
-                    "预设等）在此文件里隐藏——供只想改色、不想碰其他任何东西的场景使用。"
-                    "导出仍是完整合法的 .efx",
+        name="Use Color Editor",
+        description="用 Color Editor 打开：只显示颜色和亮度，可以整体改色。导出的 .efx 仍然完整",
         default=False,
         options={"SKIP_SAVE"},
     )
@@ -110,6 +109,7 @@ class EFX_OT_import(bpy.types.Operator, ImportHelper):
             box = layout.box()
             box.label(text="提取根：默认自动找 nativePC；找不到才用下方", icon="FILE_FOLDER")
             box.prop(context.scene, "efx_chunk_root", text="Chunk Root")
+            box.prop(context.scene, "efx_chunk_root_alt", text=T("chunk_root.alt"))
 
     def execute(self, context):
         import os
@@ -154,9 +154,8 @@ class EFX_OT_import(bpy.types.Operator, ImportHelper):
             try:
                 from . import transform_sync
                 armature = getattr(context.scene, "efx_armature", None)
-                use_anchor = getattr(context.scene, "efx_anchor_placement", True)
                 for root_obj in imported_roots:
-                    transform_sync.sync_all_transform3d(root_obj, armature, use_anchor=use_anchor)
+                    transform_sync.sync_all_transform3d(root_obj, armature)
             except Exception:
                 pass
 
@@ -196,6 +195,7 @@ class EFX_OT_import(bpy.types.Operator, ImportHelper):
                     tot_uvs += n_uvs
                     tot_tex += n_tex
                     all_problems.extend(problems)
+                    uvs_link.hide_link_collection(context, root_obj)
                 except Exception:
                     pass
             uvs_link.report_problems(self, all_problems, tot_uvs, tot_tex)
@@ -236,7 +236,7 @@ def _default_export_basename(collection) -> str:
 
 
 def _resolve_default_export_collection(context):
-    """按活动 EFX、活动对象所属根的顺序选择导出目标。"""
+    """按活动 EFX、活动对象所属根、场景唯一 EFX 的顺序选择导出目标。"""
     scn = getattr(context, "scene", None)
     active_col = getattr(scn, "efx_active_efx", None) if scn is not None else None
     if _efx_root_in_collection(active_col) is not None:
@@ -245,6 +245,13 @@ def _resolve_default_export_collection(context):
     root = _find_efx_root(context)
     if root is not None:
         return root
+
+    if scn is None:
+        return None
+    in_scene = set(scn.collection.children_recursive)
+    roots = [c for c in _rc.all_root_collections() if c in in_scene]
+    if len(roots) == 1:
+        return roots[0]
     return None
 
 
@@ -364,8 +371,7 @@ class EFX_OT_export(bpy.types.Operator, ExportHelper):
         # 先规范索引与标签，再按类型排序属性。
         try:
             from . import normalize
-            if normalize.normalize_root(root):
-                root["labels_dirty"] = 1  # 满命名/重编号可能改标签表 → 导出重建
+            normalize.normalize_root(root)
         except Exception:
             pass  # 规范化失败不阻断导出
 
@@ -581,10 +587,7 @@ class EFX_OT_paste_attribute_fields(bpy.types.Operator):
                     if value is None:
                         continue
                     if _json_value_to_item(item, data_type, value):
-                        item.edited = True
                         written += 1
-                if written > 0:
-                    bp.efx_dirty = True
                 total_written += written
         finally:
             _fields._LOADING = old_loading
@@ -674,7 +677,6 @@ class EFX_OT_ptb_add_override(bpy.types.Operator):
         if not _fields.reinit_ptbehavior_from_bytes(bp, new_bytes):
             self.report({"ERROR"}, "Re-init failed after add")
             return {"CANCELLED"}
-        bp.efx_dirty = True
         self.report({"INFO"}, "Override added (0x{:08X})".format(key))
         return {"FINISHED"}
 
@@ -781,7 +783,6 @@ class EFX_OT_ptb_set_btype(bpy.types.Operator):
         if not _fields.reinit_ptbehavior_from_bytes(bp, pack_ptbehavior(d)):
             self.report({"ERROR"}, "Re-init failed after behavior type change")
             return {"CANCELLED"}
-        bp.efx_dirty = True
         if dropped:
             self.report({"WARNING"}, "Behavior type changed; %d propert%s dropped"
                         % (dropped, "y" if dropped == 1 else "ies"))
@@ -824,7 +825,6 @@ class EFX_OT_ptb_remove_override(bpy.types.Operator):
         if not _fields.reinit_ptbehavior_from_bytes(bp, new_bytes):
             self.report({"ERROR"}, "Re-init failed after remove")
             return {"CANCELLED"}
-        bp.efx_dirty = True
         self.report({"INFO"}, "Override removed (0x{:08X})".format(key))
         return {"FINISHED"}
 
@@ -893,7 +893,6 @@ class EFX_OT_material_add_block(bpy.types.Operator):
         if not _fields.reinit_material_from_bytes(bp, new_bytes):
             self.report({"ERROR"}, "Re-init failed after add")
             return {"CANCELLED"}
-        bp.efx_dirty = True
         self.report({"INFO"}, "Material slot added")
         return {"FINISHED"}
 
@@ -1007,7 +1006,6 @@ class EFX_OT_material_set_name(bpy.types.Operator):
         if not _fields.reinit_material_from_bytes(bp, new_bytes):
             self.report({"ERROR"}, "Re-init failed after setting material name")
             return {"CANCELLED"}
-        bp.efx_dirty = True
         self.report({"INFO"}, f'Bound to material "{name}"')
         return {"FINISHED"}
 
@@ -1062,7 +1060,6 @@ class EFX_OT_material_set_shader(bpy.types.Operator):
         if not _fields.reinit_material_from_bytes(bp, new_bytes):
             self.report({"ERROR"}, "Re-init failed after changing material type")
             return {"CANCELLED"}
-        bp.efx_dirty = True
         self.report({"INFO"}, "Material type changed")
         return {"FINISHED"}
 
@@ -1096,7 +1093,6 @@ class EFX_OT_material_remove_block(bpy.types.Operator):
         if not _fields.reinit_material_from_bytes(bp, new_bytes):
             self.report({"ERROR"}, "Re-init failed after remove")
             return {"CANCELLED"}
-        bp.efx_dirty = True
         self.report({"INFO"}, "Material slot removed")
         return {"FINISHED"}
 
@@ -1285,7 +1281,6 @@ class EFX_OT_material_add_from_mrl3(bpy.types.Operator):
         if not _fields.reinit_material_from_bytes(bp, new_bytes):
             self.report({"ERROR"}, "Re-init failed after add")
             return {"CANCELLED"}
-        bp.efx_dirty = True
         self.report(
             {"INFO"},
             f"Material slot added, {n_filled} texture path(s) and {n_params} parameter(s) pre-filled",
@@ -1487,9 +1482,7 @@ class EFX_OT_new_efx(bpy.types.Operator):
         root_col["hdr_double_buffer"]   = "15000"
 
         # 新文件的标签表由导出端按实际内容重建。
-        root_col["label_bytes"]  = _b64.b64encode(b"\x00").decode("ascii")
         root_col["label_tail"]   = ""
-        root_col["labels_dirty"] = 1
         root_col["eof_ints"]     = ""
         root_col["eof_tail"]     = ""
         root_col["eof_model"]    = "per_entry"

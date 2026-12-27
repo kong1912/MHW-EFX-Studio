@@ -1,36 +1,9 @@
-# Python 缓存
 __pycache__/
-*.pyc
-*.pyo
-
-# 本地 Claude 配置/状态
-.claude/
-
-# 构建产物
+*.py[cod]
+cache/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 dist/
-
-# 测试用文件
-efx_samples/
-
-# 用户个人预设
-presets/*
-!presets/__attributes__/
-!presets/__archetypes__/
-
-# 开发/参考文档与测试笔记
-*.md
-!README.md
-docs/
-refs/
-
-# 统计分析结果
-stats/
-
-# 开发/构建/测试脚本
-tools/
-
-# addon_updater 运行时暂存/备份目录
-efx_editor_updater/
-
-# 运行期保存的语言偏好
-efx_editor_lang.txt
+*.zip

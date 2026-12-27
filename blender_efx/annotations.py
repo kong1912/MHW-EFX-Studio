@@ -1,16 +1,15 @@
-"""属性字段的双语 tooltip 与可选 RE 字段名交叉参考。
+"""属性字段的双语 tooltip 与 RE 字段名对照表。
 
 FIELD_ANNOTATIONS 的键为 (大写类型名, schema ori_name)，值为 EN/ZH 文本。数组字段按其
 单个 schema 字段名查找；get_annotation() 按当前 UI 语言选取文本，缺失时回退英文。
 
-RE 字段名仅作交叉参考，不改变 schema 标签、字段索引或文件布局解释。
+FIELD_OFFICIAL_NAMES 只供开发对照，不进入 tooltip，也不改变 schema 标签、字段索引或文件布局解释。
 """
 
 # ─────────────────────────────────────────────────────────────────────────────
 # RE Engine 字段名交叉参考。
 # 键：(TYPE_NAME 大写, schema ori_name)；值：(字段名, 哈希字符串, 置信度)。
-# 非“确认”的映射在 tooltip 中以可能性标注。内存字段名与 .efx 文件布局不必一一对应，
-# 因此该表只能补充 tooltip，不能替代 schema 定义。
+# 内存字段名与 .efx 文件布局不必一一对应，因此该表不能替代 schema 定义。
 # ─────────────────────────────────────────────────────────────────────────────
 
 FIELD_OFFICIAL_NAMES = {
@@ -38,18 +37,165 @@ FIELD_OFFICIAL_NAMES = {
     ("EMITTERSHAPE3D", "localRotationY"): ("LocalRotationY", "0x0718D2B3", "确认"),
     ("EMITTERSHAPE3D", "localRotationZ"): ("LocalRotationZ", "0x9E118309", "确认"),
     ("EMITTERSHAPE3D", "rangeXYZ"):       ("RangeMin/Max[XYZ]", "0x760F3D43", "确认"),
-    ("SCALEANIM", "initialScaleSpeed"): ("SizeScalarAdd", "0xC24DF97C", "确认"),
-    ("SCALEANIM", "scaleSpeedX"):       ("SizeXAdd", "0x909EC047", "确认"),
-    ("SCALEANIM", "scaleSpeedY"):       ("SizeYAdd", "0x2822A722", "确认"),
-    ("SCALEANIM", "scaleSpeedZ"):       ("SizeZAdd", "0x3A9708CC", "确认"),
+    ("SCALEANIM", "sizeScalarAdd"): ("SizeScalarAdd", "0xC24DF97C", "确认"),
+    ("SCALEANIM", "sizeXAdd"):       ("SizeXAdd", "0x909EC047", "确认"),
+    ("SCALEANIM", "sizeYAdd"):       ("SizeYAdd", "0x2822A722", "确认"),
+    ("SCALEANIM", "sizeZAdd"):       ("SizeZAdd", "0x3A9708CC", "确认"),
     ("ROTATEANIM", "spin_velocity"):    ("RotationAdd", "0xE81961E4", "确认"),
-    ("LIFE", "duration"):               ("KeepFrame", "0xBD8D5203", "确认"),
+    ("LIFE", "keepFrame"):               ("KeepFrame", "0xBD8D5203", "确认"),
 }
 
 
 # ─────────────────────────────────────────────────────────────────────────────
     # 双语 tooltip 字典
 # ─────────────────────────────────────────────────────────────────────────────
+
+#: 各渲染体「启用自发光」（ori_name 仍为 blendMode）共用的提示
+_EMISSIVE_TIP_EN = ("Makes Brightness take effect: the colour is multiplied by Brightness and "
+                    "high values bloom. How the particle combines with the background is set by "
+                    "Shader Settings' Blend State.")
+_EMISSIVE_TIP_ZH = ("开启后亮度生效：颜色乘以亮度，亮度高时会溢光。与背景的混合方式由 Shader "
+                    "Settings 的混合方式决定。")
+
+#: LIGHTNING 三代分支（0 = 主干）通用提示；_LIGHTNING_BRANCH_TIPS_BY_TIER 按代覆盖
+_LIGHTNING_BRANCH_TIPS = {
+    "size": ("Section length, fixed at 96. Do not change it; 0 may crash the game.",
+             "段长度，固定为 96，请勿修改；设为 0 可能崩溃。"),
+    "flags": ("Structure flags. Do not modify; changing them crashes the game.",
+              "结构标志，请勿修改，改动会导致崩溃。"),
+    "count": ("Purpose unknown; may be the number of bolts in this tier.",
+              "作用未知，可能是这一代的条数。"),
+    "unkn2": ("Purpose unknown.", "作用未知。"),
+    "unkn3": ("Purpose unknown.", "作用未知。"),
+    "lowDetailNum": ("Subdivision levels of the coarse kinks. Each extra level adds finer "
+                     "kinks, scaled down by Low Detail Width Coef, so with a small coef the "
+                     "deeper levels barely show.",
+                     "粗折线的细分层数。每多一层折角更细碎，但幅度按粗折幅度系数逐层缩小，系数小时"
+                     "深层几乎看不出。"),
+    "lowDetailWidth": ("Offset of the first coarse level. Larger bends the bolt more.",
+                       "粗折线第一层的偏移幅度，越大弯折越明显。"),
+    "lowDetailWidthCoef": ("Offset multiplier for each deeper coarse level. Below 1 the deeper "
+                           "levels fade out; at 1 every level keeps the same offset and the "
+                           "bends become extreme.",
+                           "粗折线每深一层的幅度倍率。小于 1 时深层逐渐变弱；为 1 时每层幅度相同，弯折"
+                           "会非常夸张。"),
+    "highDetailNum": ("Subdivision levels of the fine kinks layered on the coarse ones. 0 adds "
+                      "no fine kinks.",
+                      "叠加在粗折之上的细折线细分层数；为 0 时不叠加细折。"),
+    "highDetailWidth": ("Offset of the first fine level. Larger gives sharper, more angular "
+                        "zigzags.",
+                        "细折线第一层的偏移幅度，越大尖角折线越明显。"),
+    "highDetailWidthCoef": ("Offset multiplier for each deeper fine level. At 1 nothing fades "
+                            "and the line tangles into a self-crossing mess.",
+                            "细折线每深一层的幅度倍率。为 1 时不衰减，线条会变成自我交叉的乱团。"),
+    "intensity": ("Brightness. 0 = no glow, larger = stronger glow, negative turns the bolt "
+                  "black. A jitter close to or above the value makes bolts flicker.",
+                  "亮度。0 不发光，越大辉光越强，负值变黑。抖动接近或超过亮度时会忽明忽暗。"),
+    "length": ("Length in cm. With jitter 0 every bolt has the same length.",
+               "长度（cm）。抖动为 0 时每道长度相同。"),
+    "thickness": ("Lateral scale: widens both the line and its side-to-side swing.",
+                  "横向尺度：同时放大线宽和左右摆幅。"),
+    "headScale": ("Thickness multiplier at the head, where the bolt starts growing. At 0 that "
+                  "end narrows to a thin line.",
+                  "出生端（闪电开始生长的一端）的粗细倍率；为 0 时该端收成一根细线。"),
+    "headAlpha": ("Opacity at the head, where the bolt starts growing. At 0 that end fades "
+                  "out.",
+                  "出生端（闪电开始生长的一端）的不透明度；为 0 时该端逐渐变暗消失。"),
+    "tailScale": ("Thickness multiplier at the far end. At 0 that end narrows to a thin line.",
+                  "末端的粗细倍率；为 0 时末端收成一根细线。"),
+    "tailAlpha": ("Opacity at the far end. At 0 that end fades out.",
+                  "末端的不透明度；为 0 时末端逐渐变暗消失。"),
+}
+_LIGHTNING_BRANCH_TIPS_BY_TIER = {
+    0: {
+        "count": ("Fixed at 1; setting it to 0 crashes the game.",
+                  "固定为 1；设为 0 会导致崩溃。"),
+        "unkn2": ("Do not modify; changing it crashes the game.", "请勿修改，改动会导致崩溃。"),
+        "unkn3": ("Do not modify; changing it crashes the game.", "请勿修改，改动会导致崩溃。"),
+        "highDetailNum": ("Subdivision levels of the fine kinks on the trunk. -1 hides the "
+                          "trunk.",
+                          "主干细折线的细分层数；设为 -1 时主干消失。"),
+        "length": ("Trunk length in cm. The bolt grows along the particle's velocity up to "
+                   "this length; the speed only changes how fast it grows.",
+                   "主干长度（cm）。闪电沿粒子速度方向生长到这个长度，速度只影响长得多快。"),
+    },
+    1: {
+        "count": ("Number of branches per trunk; the spawn branch range must not be empty. "
+                  "500 or more makes them invisible and makes all effects in the scene "
+                  "flicker; negative values crash. Keep it within 0~100.",
+                  "每条主干上的分支条数，需要分支生成区间不为空。500 以上分支不可见，并导致场景"
+                  "内所有特效闪烁；负数会崩溃。建议 0～100。"),
+        "unkn2": ("Affects the draw layer of both trunk and branches; too high makes nearby "
+                  "effects flicker. Exact purpose unknown. Common values 0/1.",
+                  "同时影响主干与分支的绘制层级，过大时近处特效会闪烁。具体作用未知。常见值为 "
+                  "0/1。"),
+        "unkn3": ("Non-0 keeps the first half of each branch close to the trunk. Exact "
+                  "purpose unknown.",
+                  "非 0 时分支前半段贴近主干；具体作用未完全明确。"),
+        "lowDetailNum": ("Number of coarse kinks along each branch; also changes the branch "
+                         "wave frequency. Negative values crash.",
+                         "分支上粗折点的数量，同时影响分支的波动频率。负数会崩溃。"),
+        "lowDetailWidth": ("Maximum spread of the branches. At 0 they gather in but never "
+                           "become a straight line.",
+                           "分支扩散的最大范围。0 时收拢，但不会完全成直线。"),
+        "lowDetailWidthCoef": ("Larger values give branches fewer kinks and a wider spread.",
+                               "增大时分支折点变少、扩散变大。"),
+        "highDetailNum": ("Number of fine kinks on each branch. At 0, High Detail Width has no "
+                          "effect. 1~150 is typical; larger values make scene effects "
+                          "flicker, negative values crash.",
+                          "分支上细折点的数量。为 0 时细折幅度不生效；常用 1～150，过大会让场景特"
+                          "效闪烁，负数会崩溃。"),
+        "highDetailWidthCoef": ("No visible effect.", "修改后无可见效果。"),
+        "length": ("Branch length. 0 hides the branches, negative reverses them. Branches "
+                   "only grow sideways or backwards, never along the trunk's direction.",
+                   "分支长度。0 时分支消失，负值反向。分支只朝侧面或后方生成，不沿主干前进方向。"),
+    },
+    2: {
+        "count": ("Usually 0, occasionally 1~2. Changing it may crash the game.",
+                  "通常为 0，偶尔为 1～2；改动可能崩溃。"),
+        "unkn2": ("Usually 0. Changing it may crash the game.", "通常为 0；改动可能崩溃。"),
+        "unkn3": ("Usually 0~2. Changing it may crash the game.", "常见值为 0～2；改动可能崩溃。"),
+    },
+}
+
+#: LIGHTNING 末端形状字段 → Emitter Shape 3D 同名字段的显示名
+_LIGHTNING_TERMINAL_NAMES = {
+    "rangeXYZ": ("spawn range (offset / size)", "生成范围（偏移 / 尺寸）"),
+    "shapeType": ("shape type", "形状类型"),
+    "rangeDivideAxis": ("subdivision axis", "细分轴向"),
+    "rotationCorrect": ("rotation correction", "旋转修正方式"),
+    "localRotationX": ("local X rotation", "局部旋转 X"),
+    "localRotationY": ("local Y rotation", "局部旋转 Y"),
+    "localRotationZ": ("local Z rotation", "局部旋转 Z"),
+    "rotationOrder": ("rotation order", "旋转顺序"),
+    "scanAngleHorizontal": ("horizontal scan angle", "横向扫描角度"),
+    "scanAngleVertical": ("vertical scan angle", "纵向扫描角度"),
+    "rangeDivideHorizontalNum": ("horizontal division count", "横向等分数量"),
+    "rangeDivideVerticalNum": ("vertical division count", "纵向等分数量"),
+    "radiusEnd": ("end radius", "结束半径"),
+    "radiusOrigin": ("start radius", "起始半径"),
+    "rayCastDependency": ("ray cast dependency", "射线检测依赖"),
+}
+
+
+def _lightning_annotations():
+    out = {}
+    for n in range(3):
+        tips = dict(_LIGHTNING_BRANCH_TIPS, **_LIGHTNING_BRANCH_TIPS_BY_TIER[n])
+        for name, (en, zh) in tips.items():
+            out[("LIGHTNING", "branch%d_%s" % (n, name))] = {"EN": en, "ZH": zh}
+    for name, (en, zh) in _LIGHTNING_TERMINAL_NAMES.items():
+        out[("LIGHTNING", "terminal_" + name)] = {
+            "EN": "The terminal shape's %s; same meaning as in Emitter Shape 3D." % en,
+            "ZH": "末端形状的%s，含义与 Emitter Shape 3D 的同名字段相同。" % zh,
+        }
+    out[("LIGHTNING", "terminal_unknFlag")] = {
+        "EN": "Purpose unknown. Usually on.", "ZH": "作用未知，大多开启。"}
+    out[("LIGHTNING", "useTerminalShape")] = {
+        "EN": "Possibly turns on the terminal shape settings below. Usually off.",
+        "ZH": "可能用于启用下方的末端形状设置。通常关闭。"}
+    return out
+
 
 FIELD_ANNOTATIONS = {
 
@@ -124,30 +270,27 @@ FIELD_ANNOTATIONS = {
         "ZH": "骨骼限制。绑定到的骨骼的序号。−1 = 不绑定任何骨骼，是最常见的设置；"
               "骨骼序号是针对特效原本所属模型的，把 entry 复用到别处时通常不通用。",
     },
-    ("PARENTOPTIONS", "unknFlag1"): {
-        "EN": "Unknown. Common values: {0:20433, 1:9199}",
-        "ZH": "未知。常见取值：{0:20433, 1:9199}",
+    ("PARENTOPTIONS", "invalidParticleScale"): {
+        "EN": "When on, particle size does not change with the Transform3D scale.",
+        "ZH": "开启后，粒子大小不随 Transform3D 的缩放而变化。",
     },
 
     # ─── SPAWN ────────────────────────────────────────────────────────────────
     ("SPAWN", "emitterDelayFrame"): {
-        "EN": "Frames to wait before the spawner's very first burst ever fires. "
-              "One-time delay applied once at activation — unrelated to intervalFrame "
-              "or altBurstInterval.",
-        "ZH": "发射器有史以来第一次生成前的等待帧数。只在激活时生效一次，跟 intervalFrame "
-              "/ altBurstInterval 无关。",
+        "EN": "Frames to wait before the first burst. Applied once when the effect starts; "
+              "revivals do not wait for it again.",
+        "ZH": "第一批生成前的等待帧数。只在特效开始时生效一次，复活时不会再等。",
     },
     ("SPAWN", "emitterDelayFrameJitter"): {
         "EN": "Random jitter added to emitterDelayFrame.",
         "ZH": "叠加到 emitterDelayFrame 上的随机抖动。",
     },
-    ("SPAWN", "emitterRepeatCount"): {
-        "EN": "0 = spawner never relocates, bursts continue forever regardless of "
-              "loopNum. Non-zero = added to loopNum to set total bursts "
-              "per cycle before relocating (see loopNum). Has no jitter of its own.",
-        "ZH": "0=发射器永不换位置，无论 loopNum 是什么都持续生成；非0时与 "
-              "loopNum 相加，决定每轮换位置前的总批次数（见 loopNum）。"
-              "没有自己的随机抖动。",
+    ("SPAWN", "revivalLoop"): {
+        "EN": "Total number of rounds. After a round's last burst, the emitter waits Revival "
+              "Interval frames and starts a new round at a new position. 1 = one round, no "
+              "revival; 0 = revive forever.",
+        "ZH": "一共跑几轮。一轮的最后一批发出后，等「复活间隔」帧，在新位置开始下一轮。"
+              "1 = 只跑一轮、不复活；0 = 无限复活。",
     },
 
     # ─── LIFE ─────────────────────────────────────────────────────────────────
@@ -194,8 +337,8 @@ FIELD_ANNOTATIONS = {
               "0=XYZ,1=XZY,2=YXZ,3=YZX,4=ZXY,5=ZYX。跟 TRANSFORM3D 的旋转顺序惯例不是同一套数值映射。",
     },
     ("VELOCITY3D", "speedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
+        "EN": "The speed is multiplied by this every frame. 1 = constant speed, above 1 speeds up, below 1 slows down; 0 counts as 1.",
+        "ZH": "速度每帧乘一次此值。1 为匀速，大于 1 逐渐加快，小于 1 逐渐减慢；0 按 1 计。",
     },
     ("VELOCITY3D", "velocityType"): {
         "EN": "Decides how the particle's movement DIRECTION is determined (speed always comes "
@@ -213,11 +356,17 @@ FIELD_ANNOTATIONS = {
     },
 
     # ─── SHADERSETTINGS ───────────────────────────────────────────────────────
-    ("SHADERSETTINGS", "controlBitflag"): {
-        "EN": "0=No alpha, 1=Alpha enabled, 2=Emissive behavior, "
-              "3=Inverted color + alpha, 6=Greyscale",
-        "ZH": "0=无 alpha, 1=启用 alpha, 2=自发光行为, "
-              "3=反色 + alpha, 6=灰度",
+    ("SHADERSETTINGS", "blendStateType"): {
+        "EN": "How the particle is combined with the background; overrides the renderer's "
+              "own setting. Opaque: alpha is ignored. Alpha: normal transparency. Additive: "
+              "brightens the background and black disappears. Inverse Multiply: background "
+              "× (1 − colour), so white turns it black. Multiply: background × colour, so "
+              "white leaves it unchanged. PtBehavior (decal): used by decals. NoDraw: the "
+              "particle itself is not drawn.",
+        "ZH": "粒子与背景的混合方式，覆盖渲染体自身的设置。不透明：忽略 alpha。Alpha 混合："
+              "普通半透明。加法：提亮背景，黑色部分不可见。反相乘法：背景 × (1 − 颜色)，白色会"
+              "把背景压黑。乘法：背景 × 颜色，白色不改变背景。PtBehavior (decal)：贴花使用。"
+              "不绘制(dummy)：粒子本身不绘制。",
     },
     ("SHADERSETTINGS", "objectInteractionFlag0"): {
         "EN": "Player Weapons and Interactables",
@@ -251,15 +400,15 @@ FIELD_ANNOTATIONS = {
         "EN": "Purpose unknown.",
         "ZH": "作用未知。",
     },
-    ("SHADERSETTINGS", "unknEnum3_1"): {
-        "EN": "Render layer / billboard mode. "
-              "0=3D billboard (default); 2=Plane; "
-              "3=certain render subjects (e.g. BILLBOARD2D) bypass TONEMAPFILTER color grading; "
-              "6/7/8/9=3D billboard variants.",
-        "ZH": "渲染层 / billboard 模式。"
-              "0=3D billboard（默认）；2=Plane；"
-              "3=部分渲染主体（如 BILLBOARD2D）可无视 TONEMAPFILTER 色调滤镜；"
-              "6/7/8/9=3D billboard 变体。",
+    ("SHADERSETTINGS", "drawMode"): {
+        "EN": "How the particle is drawn. Water Ripple: draws nothing itself; its texture "
+              "ripples any water surface behind it on screen. Overlay: drawn on top of other "
+              "effects and unaffected by tone mapping and colour filters. Lighting Transition "
+              "6–9: look the same as Default; may change how light and shadow ease in. "
+              "Other values behave as Default.",
+        "ZH": "粒子的绘制方式。水面波纹：自身不显示，贴图作为波纹作用于屏幕上其后方的水面。"
+              "覆盖层：画在其他特效之上，不受色调处理和色彩滤镜影响。光暗过渡 6～9：画面与默认"
+              "相同，可能改变光暗过渡的曲线。其余取值按默认处理。",
     },
 
     # ─── FADEBYDEPTH ──────────────────────────────────────────────────────────
@@ -281,25 +430,23 @@ FIELD_ANNOTATIONS = {
     },
 
     # ─── SCALEANIM ────────────────────────────────────────────────────────────
-    ("SCALEANIM", "initialScaleSpeed"): {
-        "EN": "Initial expansion speed (the overall scale-in at animation start).",
-        "ZH": "初始扩散速度（动画刚进来时的整体缩放）。",
+    ("SCALEANIM", "sizeScalarAdd"): {
+        "EN": "Added to the renderer's Scale every frame. Negative values shrink the particle.",
+        "ZH": "每帧加到渲染体「缩放」上的量，负值收缩。",
     },
 
     # ─── ROTATEANIM ───────────────────────────────────────────────────────────
-    ("ROTATEANIM", "spinAxisMask"): {
-        "EN": "Packed flags whose per-bit meaning is unknown. It is not the spin-axis "
-              "selector: which axes spin is decided by the Spin Velocity fields (an axis "
-              "with 0 speed does not spin). Bits 0-6 are all used and freely mixed; "
-              "36 distinct values occur, bit0 in 64% of blocks, bit6 in 0.01%, and the "
-              "value 0 never appears.",
-        "ZH": "打包的标志位，各位含义未知。它**不是**自旋轴的选择器——哪些轴自旋由"
-              "「自旋速度」那几个字段决定（某轴速度为 0 就不转）。bit0~bit6 都在用且可"
-              "自由混合，共出现 36 种取值：bit0 占 64%、bit6 占 0.01%，而取值 0 从未出现。",
+    ("ROTATEANIM", "typeFlag"): {
+        "EN": "Header field present in most attribute types, a type/category marker rather "
+              "than a tunable value. Never 0.",
+        "ZH": "大部分 attribute 都有的头部字段，是类型/分类标记，非可调参数。不会取 0。",
     },
     ("ROTATEANIM", "rotationModeMask"): {
-        "EN": ': 0=billboard plane rotation system only (billboardRotation + billboardRotationAccel); 1=same + randomized forward/reverse direction; 2=spin velocity system only (spin_velocity + spinAcceleration); 3=same + randomized forward/reverse direction (each axis independently randomized).',
-        "ZH": '0=仅启用平面旋转系(billboardRotation+billboardRotationAccel)；1=同上+随机正反向；2=仅启用自旋速度系(spin_velocity+spinAcceleration)；3=同上+随机正反向(每个轴独立随机)。',
+        "EN": "Selects which rotation settings apply: Rotation Type picks in-plane rotation or "
+              "per-axis spin. Random Direction makes each particle randomly turn forward or "
+              "backward (per axis when spinning).",
+        "ZH": "选择使用哪组旋转设置：「旋转方式」选平面旋转或各轴自旋；"
+              "「随机正反」让每个粒子随机正转或反转（自旋时各轴分别随机）。",
     },
 
     # ─── ALPHACORRECTION ──────────────────────────────────────────────────────
@@ -573,11 +720,10 @@ FIELD_ANNOTATIONS = {
     # ─── PTLIFE ───────────────────────────────────────────────────────────────
     ("PTLIFE", "status"): {
         "EN": "Determines when the specified Action is triggered, matching the particle's "
-              "fade-in / sustain / fade-out lifecycle stages (LIFE.fadeInDuration/duration/"
-              "fadeOutDuration). 0=On spawn, 1=Fade in, 2=Sustain, 3=Fade out, 4=On death, "
+              "Appear / Keep / Vanish lifecycle stages set in LIFE. 0=On spawn, 1=Fade in, 2=Sustain, 3=Fade out, 4=On death, "
               "-1=Unknown",
-        "ZH": "决定何时触发指定的 Action，对应粒子淡入/持续/淡出三段生命周期"
-              "（LIFE.fadeInDuration/duration/fadeOutDuration）。0=生成时，1=淡入时，"
+        "ZH": "决定何时触发指定的 Action，对应 LIFE 里淡入 / 持续 / 淡出三段生命周期。"
+              "0=生成时，1=淡入时，"
               "2=持续时，3=淡出时，4=死亡时，-1=未知",
     },
     ("PTLIFE", "relationIndex"): {
@@ -604,16 +750,12 @@ FIELD_ANNOTATIONS = {
 
     # ─── UVCONTROL ────────────────────────────────────────────────────────────
     ("UVCONTROL", "uv1_offsetCoef"): {
-        "EN": "Per-frame speed multiplier (UV1): the scroll speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates.",
-        "ZH": "逐帧速度倍率（UV1）：滚动速度每帧乘一次这个值，1 = 匀速，>1 越来越快，<1 越来越慢。",
+        "EN": "The UV1 scroll speed is multiplied by this every frame. 1 = constant speed, above 1 speeds up, below 1 slows down; 0 counts as 1.",
+        "ZH": "UV1 滚动速度每帧乘一次此值。1 为匀速，大于 1 逐渐加快，小于 1 逐渐减慢；0 按 1 计。",
     },
     ("UVCONTROL", "uv2_offsetCoef"): {
-        "EN": "Per-frame speed multiplier (UV2): the scroll speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates.",
-        "ZH": "逐帧速度倍率（UV2）：滚动速度每帧乘一次这个值，1 = 匀速，>1 越来越快，<1 越来越慢。",
-    },
-    ("UVCONTROL", "flowmapStrengthCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
+        "EN": "The UV2 scroll speed is multiplied by this every frame. 1 = constant speed, above 1 speeds up, below 1 slows down; 0 counts as 1.",
+        "ZH": "UV2 滚动速度每帧乘一次此值。1 为匀速，大于 1 逐渐加快，小于 1 逐渐减慢；0 按 1 计。",
     },
 
     # ─── EMITTERSHAPE2D ───────────────────────────────────────────────────────
@@ -635,8 +777,8 @@ FIELD_ANNOTATIONS = {
               "的具体含义未知，可能用于程序侧识别。",
     },
     ("RAYCAST", "rayCastFlags"): {
-        "EN": "Bit0 = SyncSpawnFrame, bit8 = RayCastOnce (matches the two independent checkboxes in the official panel).",
-        "ZH": "bit0 = SyncSpawnFrame，bit8 = RayCastOnce（对应官方面板上两个独立的勾选框）。",
+        "EN": "Two independent switches: bit0 = SyncSpawnFrame, bit8 = RayCastOnce.",
+        "ZH": "两个独立开关：bit0 = SyncSpawnFrame，bit8 = RayCastOnce。",
     },
 
     # ─── HOMING ───────────────────────────────────────────────────────────────
@@ -654,35 +796,27 @@ FIELD_ANNOTATIONS = {
         "ZH": "恒为 0xCDCDCD00，请勿修改",
     },
     ("HOMING", "turnRate"): {
-        "EN": "The particle first flies straight at the homing target; the moment it "
-              "arrives it gains a velocity perpendicular to its incoming path, then "
-              "circles in that plane, returning to the target once per revolution. This "
-              "field is the angular rate of that turn, in degrees per second (360 = one "
-              "full revolution per second). Orbit radius = speed / turn rate, so higher "
-              "values turn tighter and faster.",
-        "ZH": "粒子先径直飞向归航目标；到达目标的瞬间获得一个与入射方向垂直的速度，之后"
-              "在这个平面内转圈，每绕一圈回到目标点，如此往复。本字段是转弯的角速度，"
-              "单位是度/秒（360 = 每秒转一整圈）。轨道半径 = 速度 ÷ 转向速率，所以数值"
-              "越大，转得越快、圈子越小。",
+        "EN": "How fast the particle's direction turns toward the homing target, in "
+              "degrees per second (360 = one full turn per second). Past the target the "
+              "particle circles back through it; orbit radius = speed / turn rate, so "
+              "higher values give tighter, faster circles.",
+        "ZH": "粒子运动方向朝归航目标转过去的速度，单位是度/秒（360 = 每秒转一整圈）。"
+              "越过目标后粒子会绕回来再次经过它；轨道半径 = 速度 ÷ 转向速率，数值越大，"
+              "圈越小、转得越快。",
     },
-    ("HOMING", "initialSpeed"): {
-        "EN": "The starting speed of the homing motion, capped by the target speed — a "
-              "higher value has no extra effect, the particle simply starts at the target "
-              "speed. Below the target speed the orbit starts small and spirals outward. "
-              "If this or the target speed is 0 the particle does not move.",
-        "ZH": "归航运动的起始速度，上限被终速度钳住——填得比终速度大不会有额外效果，粒子"
-              "一开始就以终速度运动。低于终速度时，轨道从小圈开始向外旋开。本字段或终"
-              "速度为 0 时，粒子不会运动。",
+    ("HOMING", "acceleration"): {
+        "EN": "Speed added per second, starting from the particle's initial speed set "
+              "by VELOCITY3D, until Max Speed is reached. 0 keeps that initial speed; "
+              "with a high Max Speed the orbit keeps widening in an evenly spaced spiral.",
+        "ZH": "每秒增加的速度，从 VELOCITY3D 给出的初速度开始加，直到最大速度为止。"
+              "0 表示保持初速度不变；最大速度很大时，轨道会以等距螺旋一直向外扩。",
     },
-    ("HOMING", "targetSpeed"): {
-        "EN": "The speed the homing motion settles at, which sets the orbit size "
-              "(radius = speed / turn rate). Equal to the initial speed, the orbit is a "
-              "closed circle; larger than it, the orbit spirals outward and approaches "
-              "the size this speed implies. If this or the initial speed is 0 the "
-              "particle does not move.",
-        "ZH": "归航运动最终稳定到的速度，决定轨道大小（半径 = 速度 ÷ 转向速率）。与起始"
-              "速度相等时轨道是严格闭合的圆；大于起始速度时，轨道从小圈向外旋开、逐渐"
-              "逼近这个速度对应的大小。本字段或起始速度为 0 时，粒子不会运动。",
+    ("HOMING", "maxSpeed"): {
+        "EN": "Upper limit of the homing speed; a larger initial speed is capped to it. "
+              "Once reached, the orbit settles into a closed circle "
+              "(radius = speed / turn rate). 0 stops the particle.",
+        "ZH": "归航速度的上限，初速度超过它时也按它算。达到上限后轨道稳定为闭合的圆"
+              "（半径 = 速度 ÷ 转向速率）。为 0 时粒子不动。",
     },
     ("HOMING", "forceFieldSpeedScale"): {
         "EN": "The factor applied to particle speed inside the force field's affected "
@@ -690,9 +824,9 @@ FIELD_ANNOTATIONS = {
               "Outside. 0 stops the particle, 1 leaves the speed untouched, and values "
               "above 1 have no extra effect. Which side of the sphere is affected is set "
               "by the mode.",
-        "ZH": "力场作用区域内粒子速度的缩放比例，仅在力场模式为「内部减速」或「外部减速」"
+        "ZH": "作用场作用区域内粒子速度的缩放比例，仅在作用场模式为「内部减速」或「外部减速」"
               "时生效。0 = 速度归零，1 = 不缩放，大于 1 没有额外效果。作用在球内还是球外"
-              "由力场模式决定。",
+              "由作用场模式决定。",
     },
     ("HOMING", "vanishRadius"): {
         "EN": "Radius of the vanish-check sphere, centred on the homing target. A "
@@ -707,7 +841,7 @@ FIELD_ANNOTATIONS = {
     ("HOMING", "forceFieldRadius"): {
         "EN": "Radius of the force field sphere, centred on the homing target. What the "
               "sphere does is chosen by the force field mode.",
-        "ZH": "力场球体的半径，球心在归航目标上。这个球做什么由力场模式决定。",
+        "ZH": "作用场球体的半径，球心在归航目标上。这个球做什么由作用场模式决定。",
     },
     ("HOMING", "homingTarget"): {
         "EN": "Homing target = (homingTarget mod 4): 0=spawn point (emitter pos), "
@@ -742,10 +876,10 @@ FIELD_ANNOTATIONS = {
               "are kept. Slow Inside and Slow Outside scale particle speed by "
               "the force field speed scale, acting inside and outside the sphere "
               "respectively.",
-        "ZH": "挂在力场球体（球心=归航目标，半径见力场半径）上的规则。「内部出生剔除」= 在"
+        "ZH": "挂在作用场球体（球心=归航目标，半径见作用场半径）上的规则。「内部出生剔除」= 在"
               "球内出生的粒子直接消失，从球外飞进来的不受影响。「内部不转向」= 球内不受"
               "转向力、粒子直线滑行，一出球立刻被拉回；球内出生的粒子保留。「内部减速」和"
-              "「外部减速」= 用力场速度倍率缩放粒子"
+              "「外部减速」= 用作用场速度倍率缩放粒子"
               "速度，前者作用于球内，后者作用于球外。",
     },
     ("HOMING", "unknownEnum1"): {
@@ -962,11 +1096,8 @@ FIELD_ANNOTATIONS = {
     },
     ("MATERIAL", "typeFlag"): {
         "EN": "Header field present in most attribute types, a type/category "
-              "marker rather than a tunable value. Unusually stored as a 64-bit value "
-              "(most other typeFlag fields are 32-bit) but still shows the same "
-              "small-cardinality distribution.",
-        "ZH": "大部分 attribute 都有的头部字段，是类型/分类标记，非可调参数。此字段较特殊，"
-              "以 64 位存储（其余大多数 typeFlag 字段为 32 位），但取值分布形态相同（小基数离散）。",
+              "marker rather than a tunable value.",
+        "ZH": "大部分 attribute 都有的头部字段，是类型/分类标记，非可调参数。",
     },
     # PTBEHAVIOR 参数按 hint_name 查 tooltip，不按序号占位的 ori_name。
     ("PTBEHAVIOR", "mBrightThreshold"): {
@@ -1063,9 +1194,10 @@ FIELD_ANNOTATIONS = {
         "ZH": "辉光效果的取样/模糊半径，以纹素为单位。数值越大扩散越宽（渐变式柔和扩散，"
               "区别于 colorScaler 的硬边界溢出）。实际取值集中在 1/2/3 等小整数。",
     },
-    ("RANDOMFIX", "useRandomSeedTableCount"): {
-        "EN": "Number of times this effect draws from the random seed table below.",
-        "ZH": "该特效从下方随机种子表中抽取的次数。",
+    ("RANDOMFIX", "typeFlag"): {
+        "EN": "Header field present in most attribute types, a type/category "
+              "marker rather than a tunable value.",
+        "ZH": "大部分 attribute 都有的头部字段，是类型/分类标记，非可调参数。",
     },
     ("RANDOMFIX", "randomSeedTable0"): {
         "EN": "One of 8 slots in the random seed table. Click the dice button to generate a new random value.",
@@ -1208,8 +1340,8 @@ FIELD_ANNOTATIONS = {
         "ZH": "作用未知。",
     },
     ("MESH", "shadowCastBitflag"): {
-        "EN": "Shadow casting bitflag",
-        "ZH": "投影位标志",
+        "EN": "Bit 0 draws the model and bit 1 draws its shadow. With both off, nothing is drawn.",
+        "ZH": "位 0 绘制模型，位 1 绘制阴影；两者都关闭时什么都不绘制。",
     },
     ("MESH", "affectedByLight"): {
         "EN": "Which lights affect the mesh. Per-bit meaning unknown.",
@@ -1244,21 +1376,38 @@ FIELD_ANNOTATIONS = {
         "EN": "Purpose unknown. Turning it off stops the ribbon from facing the camera.",
         "ZH": "作用未知。关闭后将无法朝向摄像机。",
     },
-    ("RIBBON", "unknBool16_2_1"): {
-        "EN": "Purpose unknown.",
-        "ZH": "作用未知。",
+    ("RIBBON", "faceVelocity"): {
+        "EN": "The ribbon always points along the particle's current motion, including gravity "
+              "and homing but not Transform3D velocity. Invisible while the particle is still.",
+        "ZH": "条带始终指向粒子当前的运动方向，包括重力与追踪的影响，不含 Transform3D 的速度。"
+              "粒子静止时不可见。",
     },
-    ("RIBBON", "unknBool3a"): {
-        "EN": "Purpose unknown.",
-        "ZH": "作用未知。",
+    ("RIBBON", "fixedDirection"): {
+        "EN": "The ribbon's direction is set by Base Axis, Rotation Order and Rotation and does "
+              "not follow the velocity. No effect when Face Velocity is on.",
+        "ZH": "条带朝向由基准轴、旋转顺序与旋转决定，不随速度改变。开启朝向运动方向时无效。",
     },
-    ("RIBBON", "unknBool3b"): {
-        "EN": "Purpose unknown.",
-        "ZH": "作用未知。",
+    ("RIBBON", "lockInitialVelocity"): {
+        "EN": "With Face Velocity on, the ribbon keeps the direction the particle was born "
+              "moving in, ignoring later gravity and homing.",
+        "ZH": "与朝向运动方向同时开启时，朝向固定为粒子出生时的速度方向，不再受重力与追踪影响。",
     },
-    ("RIBBON", "unknBool5"): {
-        "EN": "Hides the back half of the ribbon — only the front half renders.",
-        "ZH": "隐藏条带的后半部分，只显示前半部分。",
+    ("RIBBON", "stretchFromSpawn"): {
+        "EN": "The start of the ribbon stays at the spawn point while the front moves with the "
+              "particle, stretching into one straight strip.",
+        "ZH": "条带起点固定在生成点，前端随粒子移动，拉伸成一条直的长条。",
+    },
+    ("RIBBON", "stretchMaxLength"): {
+        "EN": "Longest distance from the spawn point to the front; beyond it the start is dragged "
+              "along behind. 0 = no limit. Needs Stretch From Spawn.",
+        "ZH": "生成点到条带前端的最大距离，超出后起点被拖着跟上。0 为不限制。需开启从生成点拉伸。",
+    },
+    ("RIBBON", "stretchResetDistance"): {
+        "EN": "When the front gets this far from the spawn point, the ribbon starts stretching "
+              "again from where it is. Small values make it flicker. 0 = never resets. Needs "
+              "Stretch From Spawn.",
+        "ZH": "条带前端离生成点超过该距离时，从当前位置重新拉伸；值越小刷新越频繁、越像闪烁。"
+              "0 为不重置。需开启从生成点拉伸。",
     },
     ("RIBBON", "unknBool7"): {
         "EN": "Purpose unknown.",
@@ -1268,15 +1417,6 @@ FIELD_ANNOTATIONS = {
         "EN": "Switch for the two fade lengths. When off, both fade lengths count as 1, "
               "so each end's opacity fades across the whole ribbon.",
         "ZH": "两个渐隐长度的开关。关闭时两个渐隐长度都按 1 计，两端的不透明度沿整条带子渐变。",
-    },
-    ("RIBBON", "flowmapPlayOnce"): {
-        "EN": "Plays the flowmap scroll once instead of looping.",
-        "ZH": "流动贴图只播放一次，不循环。",
-    },
-    ("RIBBON", "flowmapReverse"): {
-        "EN": "Plays the flowmap scroll backwards. Only takes effect when Play Once is "
-              "also enabled.",
-        "ZH": "逆向播放流动贴图。仅在同时启用「流动只播放一次」时才生效。",
     },
     ("RIBBON", "ribbonMode"): {
         "EN": "Ribbon Follow draws the shape along the path the emitter actually travelled. "
@@ -1354,10 +1494,6 @@ FIELD_ANNOTATIONS = {
     },
 
     # ─── BILLBOARD3D (fixed part fields) ──────────────────────────────────────
-    ("BILLBOARD3D", "applicationRule"): {
-        "EN": 'Packed flags edited via the popup: two mixable toggles (enable flowmap / play once then freeze) plus a 3-way application mode (default / mode 1 / mode 2).',
-        "ZH": '打包标志，用弹窗编辑：两个可混合开关（启用流动贴图／播一次后冻结）加一个三选一应用模式（默认／模式1／模式2）。模式具体含义未知。',
-    },
     ("BILLBOARD3D", "brightness"): {
         "EN": "Brightness",
         "ZH": "亮度",
@@ -1376,10 +1512,6 @@ FIELD_ANNOTATIONS = {
     },
 
     # ─── PLANE (fixed part fields — same layout as BILLBOARD3D dds_data) ──────
-    ("PLANE", "applicationRule"): {
-        "EN": 'Packed flags edited via the popup: two mixable toggles (enable flowmap / play once then freeze) plus a 3-way application mode (default / mode 1 / mode 2).',
-        "ZH": '打包标志，用弹窗编辑：两个可混合开关（启用流动贴图／播一次后冻结）加一个三选一应用模式（默认／模式1／模式2）。模式具体含义未知。',
-    },
     ("PLANE", "brightness"): {
         "EN": "Brightness",
         "ZH": "亮度",
@@ -1397,17 +1529,13 @@ FIELD_ANNOTATIONS = {
     },
     ("PLANE", "useColorRange"): {
         "EN": "Color random-range switch. 0 = off (always shows color). 1 = on "
-              "(displayed color randomly varies between color and colorRange). "
-              "(RE Engine's own name for the equivalent field is 'EdgeBlendRange'.)",
+              "(displayed color randomly varies between color and colorRange).",
         "ZH": "颜色随机范围开关。0=禁用（始终显示 color）；1=启用（最终显示的颜色会在 "
-              "color 与 colorRange 之间随机变化）。（RE Engine 里对应字段叫 'EdgeBlendRange'。）",
+              "color 与 colorRange 之间随机变化）。",
     },
     ("PLANE", "blendMode"): {
-        "EN": "Additive (glow) blending instead of normal alpha blending. Off = alpha blend "
-              "(can show black at normal brightness); on = additive. (RE Engine's own name "
-              "for the equivalent field is 'AlphaRate'.)",
-        "ZH": "用叠加（发光）混合代替普通的 alpha 混合。不勾=alpha 混合（正常亮度下可显示黑色）；"
-              "勾选=add 叠加混合。（RE Engine 里对应字段叫 'AlphaRate'。）",
+        "EN": _EMISSIVE_TIP_EN,
+        "ZH": _EMISSIVE_TIP_ZH,
     },
     ("PLANE", "scale"): {
         "EN": "Scale",
@@ -1424,16 +1552,51 @@ FIELD_ANNOTATIONS = {
 
     # ─── RIBBONBLADE (fixed part fields) ──────────────────────────────────────
     ("RIBBONBLADE", "width"): {
-        "EN": "Blade streak's lengthwise edge width.",
-        "ZH": "刀光的纵边宽度。",
+        "EN": "Length of the blade sticking out from the trail along the width direction. "
+              "Negative values extend the opposite way.",
+        "ZH": "刀身从轨迹沿宽度延伸方向伸出的长度，负值向反方向伸出。",
     },
     ("RIBBONBLADE", "contractionSpeed"): {
-        "EN": "0=Lingers,  1=Retracts,  ∞=Retracts instantly",
-        "ZH": "0=驻留,  1=回缩,  ∞=瞬间回缩",
+        "EN": "How much the trail shrinks per second, all the time. Only used when "
+              "Distance-Based Length is on. 0 keeps the trail after the blade stops; a value "
+              "larger than the distance moved per second keeps the trail invisible.",
+        "ZH": "刀光每秒持续缩短的长度，仅在开启「按距离计算长度」时生效。0 表示停下后刀光一直保留；"
+              "大于每秒移动距离时刀光始终不可见。",
     },
     ("RIBBONBLADE", "colourTransitionPoint"): {
-        "EN": "0=Instantly start transition,  1=Start at the end",
-        "ZH": "0=立即开始过渡,  1=在末端开始",
+        "EN": "Portion of the trail, measured from the head, that keeps the head color; the "
+              "rest blends into the tail color. 0 blends along the whole trail, 1 uses the "
+              "head color throughout.",
+        "ZH": "从头部起保持头部颜色的长度比例，其余部分逐渐过渡到尾部颜色。0 表示整条渐变，1 "
+              "表示整条为头部颜色。",
+    },
+    ("RIBBONBLADE", "emissiveStrength"): {
+        "EN": "Brightness of the trail. At 1 pure white shows as mid grey, around 5 it is close "
+              "to the set color, and from 10 up it saturates to white with a glow.",
+        "ZH": "刀光亮度。1 时纯白只显示为中灰，5 左右接近设定颜色，10 以上饱和为白色并带光晕。",
+    },
+    ("RIBBONBLADE", "useEmissiveRange"): {
+        "EN": "When on, each trail's brightness is picked at random between Emissive Strength "
+              "and Emissive Strength Range. Usually off.",
+        "ZH": "开启后，刀光亮度在自发光强度与自发光强度范围之间随机取值。通常关闭。",
+    },
+    ("RIBBONBLADE", "emissiveStrengthRange"): {
+        "EN": "Other end of the random brightness range; only used when Use Emissive Range is "
+              "on. Common value is 1.",
+        "ZH": "随机亮度范围的另一端，仅在开启「启用自发光强度范围」时生效。常见取值为 1。",
+    },
+    ("RIBBONBLADE", "maxLengthLimit"): {
+        "EN": "Maximum trail length. Only used when Distance-Based Length is on.",
+        "ZH": "刀光的最大长度，仅在开启「按距离计算长度」时生效。",
+    },
+    ("RIBBONBLADE", "head.size"): {
+        "EN": "Width multiplier at the head; the blade width blends linearly toward the tail.",
+        "ZH": "头部处的宽度倍率，刀身宽度向尾部线性过渡。",
+    },
+    ("RIBBONBLADE", "tailEnd.size"): {
+        "EN": "Width multiplier at the tail. Common values are 0.1–1.0; lower values taper the "
+              "tail.",
+        "ZH": "尾部处的宽度倍率。常见取值为 0.1～1.0，越小尾部越尖。",
     },
     ("RIBBONBLADE", "head.epvColorSlot"): {
         "EN": "EPV color slot for the blade streak's head (the leading edge).",
@@ -1444,25 +1607,20 @@ FIELD_ANNOTATIONS = {
         "ZH": "刀光尾部（后端）对应的 EPV 颜色槽。",
     },
     ("RIBBONBLADE", "head.color1"): {
-        "EN": "Head color. Mostly pure white; occasionally tinted (e.g. blue).",
-        "ZH": "头部颜色。大多为纯白，偶见染色（如蓝色）。",
+        "EN": "Head color; blends into the tail color along the trail.",
+        "ZH": "头部颜色，沿刀光过渡到尾部颜色。",
     },
     ("RIBBONBLADE", "head.color2"): {
         "EN": "Head color range. Almost always white (rarely touched).",
         "ZH": "头部颜色范围。几乎恒为白色（很少被使用）。",
     },
     ("RIBBONBLADE", "tailEnd.color1"): {
-        "EN": "Tail color. Usually white with varying alpha — commonly used for a fade-out "
-              "on the trailing edge rather than a color tint.",
-        "ZH": "尾部颜色。通常为白色但 alpha 不同——多用于尾部渐隐效果，而非染色。",
+        "EN": "Tail color. White with a low alpha is commonly used to fade out the tail.",
+        "ZH": "尾部颜色。常用白色配较低 alpha 做尾部渐隐。",
     },
     ("RIBBONBLADE", "tailEnd.color2"): {
         "EN": "Tail color range. Almost always white (rarely touched).",
         "ZH": "尾部颜色范围。几乎恒为白色（很少被使用）。",
-    },
-    ("RIBBONBLADE", "tailEnd.unkn18_1"): {
-        "EN": "Boolean-like value (0/1). Purpose unknown.",
-        "ZH": "布尔型取值（0/1）。具体作用未知。",
     },
     ("RIBBONBLADE", "head.unkn18_1"): {
         "EN": "Head-side fixed value (0xCD). This field is not intended for adjustment.",
@@ -1661,52 +1819,39 @@ FIELD_ANNOTATIONS = {
     # ─── 行为补充 ─────────────────────────────────────────────────────────────
     # SPAWN
     ("SPAWN", "loopNum"): {
-        "EN": "Re-rolled each time the spawner starts a new cycle (new position). "
-              "0 = never relocates, bursts continue forever at intervalFrame pacing. "
-              "1 = bursts use altBurstInterval pacing instead; total bursts this cycle "
-              "= emitterRepeatCount. ≥2 = normal intervalFrame pacing; total bursts this "
-              "cycle = this value + emitterRepeatCount − 1. All bursts in a finite cycle "
-              "(including the last) fire at the same pacing selected above — the last "
-              "burst's own trigger timing is not special. What IS special is what "
-              "happens after the last burst fires: instead of another burst, the "
-              "spawner waits for that burst's particles to die (LIFE duration+"
-              "fadeOutDuration) and then immediately relocates.",
-        "ZH": "发射器每次开始新一轮（换新位置）时重新抽取。0=永不换位置，按 intervalFrame "
-              "节奏无限生成；1=改用 altBurstInterval 节奏，本轮总批次数=emitterRepeatCount；"
-              "≥2=仍用 intervalFrame 节奏，本轮总批次数=该值+emitterRepeatCount−1。有限轮次里"
-              "包括最后一批在内，全部批次都按上面选中的同一套节奏触发——最后一批本身的触发时机"
-              "并无特殊；特殊的是最后一批触发之后：不是再等一次间隔去触发下一批，而是等这批粒子"
-              "死亡(按LIFE的duration+fadeOutDuration)后立即换位置。",
+        "EN": "Bursts per round, re-rolled at the start of every round. 0 = the round never "
+              "ends and bursts continue forever, so revival never happens.",
+        "ZH": "每轮发几批，每轮开始时重新抽取。0 = 这一轮不会结束、一直发下去，"
+              "也就不会复活。",
     },
     ("SPAWN", "loopNumJitter"): {
-        "EN": "Random jitter added to loopNum, re-rolled together with it each cycle.",
-        "ZH": "叠加到 loopNum 上的随机抖动，随每轮一起重新抽取。",
+        "EN": "Random range added to Loop Num, re-rolled every round.",
+        "ZH": "叠加到每轮批次数上的随机量，每轮重新抽取。",
     },
     ("SPAWN", "intervalFrame"): {
-        "EN": "Frames between consecutive bursts within one spawner cycle. Only applies "
-              "when loopNum rolls to 0 or ≥2 — when it rolls to 1, altBurstInterval "
-              "is used instead.",
-        "ZH": "同一轮发射周期内，连续两次生成批次之间的帧数间隔。仅在 loopNum 抽到 "
-              "0 或 ≥2 时生效；抽到1时改用 altBurstInterval。",
+        "EN": "Frames between bursts within one round.",
+        "ZH": "同一轮里相邻两批之间的帧数。",
     },
     ("SPAWN", "intervalFrameJitter"): {
         "EN": "Random jitter added to intervalFrame.",
         "ZH": "叠加到 intervalFrame 上的随机抖动。",
     },
-    ("SPAWN", "altBurstInterval"): {
-        "EN": "Frames between bursts, used instead of intervalFrame specifically when "
-              "loopNum rolls to 1.",
-        "ZH": "当 loopNum 抽到1时，用来代替 intervalFrame 的批次间隔帧数。",
+    ("SPAWN", "revivalInterval"): {
+        "EN": "Frames from a round's last burst to the start of the next round. Particle "
+              "lifetime does not delay it; 0 = the next round starts on the next frame. "
+              "Only applies when Revival Loop is not 1.",
+        "ZH": "一轮的最后一批发出后，到下一轮开始的帧数，不等粒子消失；0 = 下一帧就开始。"
+              "复活轮数为 1 时不生效。",
     },
-    ("SPAWN", "altBurstIntervalJitter"): {
-        "EN": "Random jitter added to altBurstInterval.",
-        "ZH": "叠加到 altBurstInterval 上的随机抖动。",
+    ("SPAWN", "revivalIntervalJitter"): {
+        "EN": "Random range added to Revival Interval.",
+        "ZH": "叠加到复活间隔上的随机量。",
     },
     # LIFE
     ("LIFE", "indefiniteLifespan"): {
         "EN": "1 → particle ignores fade-in/out and lives forever; only disappears when the "
               "weapon's major state switches or an action force-clears all FX (disappearance "
-              "still obeys fadeOutDuration). ⚠ Combine with high SPAWN counts = accumulation.",
+              "still obeys the Vanish time). ⚠ Combine with high SPAWN counts = accumulation.",
         "ZH": "1 → 无视渐入渐出、粒子永久存在；除非切换武器大状态或动作强制关闭所有特效才消失"
               "（消失仍遵循淡出时间）。⚠ 与高 SPAWN 数量组合会累积。",
     },
@@ -1850,39 +1995,41 @@ FIELD_ANNOTATIONS = {
         "ZH": "与亮度配对的抖动量。",
     },
     ("BILLBOARD3D", "blendMode"): {
-        "EN": "Additive (glow) blending instead of normal alpha blending. Off = alpha blend "
-              "(can show black at normal brightness); on = additive.",
-        "ZH": "用叠加（发光）混合代替普通的 alpha 混合。不勾=alpha 混合（正常亮度下可显示黑色）；"
-              "勾选=add 叠加混合。",
+        "EN": _EMISSIVE_TIP_EN,
+        "ZH": _EMISSIVE_TIP_ZH,
     },
     # SCALEANIM
-    ("SCALEANIM", "initialScaleAccel"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
+    ("SCALEANIM", "sizeScalarAddCoef"): {
+        "EN": "The speed above is multiplied by this every frame. 1 = constant speed, below 1 slows down; 0 counts as 1.",
+        "ZH": "上面的速度每帧乘一次此值。1 为匀速，小于 1 逐渐减慢；0 按 1 计。",
     },
-    ("SCALEANIM", "initialScaleSpeedJitter"): {
-        "EN": "Jitter paired with initialScaleSpeed.",
-        "ZH": "与初始扩散速度配对的抖动量。未知。",
+    ("SCALEANIM", "sizeXAdd"): {
+        "EN": "Added to the X size ratio every frame; the ratio starts at 1. -0.0167 shrinks to 0 in about 1 second.",
+        "ZH": "每帧加到 X 方向尺寸倍率上的量，倍率从 1 开始。-0.0167 约 1 秒缩到 0。",
     },
-    ("SCALEANIM", "scaleSpeedX"): {
-        "EN": "X-axis scale speed during playback (billboard = X/Y; mesh = X/Y/Z).",
-        "ZH": "播放过程中 X 轴缩放速度（billboard 用 X/Y 两轴；模型用 X/Y/Z 三轴）。",
+    ("SCALEANIM", "sizeXAddCoef"): {
+        "EN": "The speed above is multiplied by this every frame. 1 = constant speed, below 1 slows down; 0 counts as 1.",
+        "ZH": "上面的速度每帧乘一次此值。1 为匀速，小于 1 逐渐减慢；0 按 1 计。",
     },
-    ("SCALEANIM", "scaleAccelX"): {
-        "EN": "X-axis scale acceleration during playback.",
-        "ZH": "播放过程中 X 轴缩放加速度。",
+    ("SCALEANIM", "sizeYAdd"): {
+        "EN": "Added to the Y size ratio every frame; the ratio starts at 1.",
+        "ZH": "每帧加到 Y 方向尺寸倍率上的量，倍率从 1 开始。",
     },
-    ("SCALEANIM", "scaleSpeedY"): {
-        "EN": "Y-axis scale speed during playback.",
-        "ZH": "播放过程中 Y 轴缩放速度。",
+    ("SCALEANIM", "sizeYAddCoef"): {
+        "EN": "The speed above is multiplied by this every frame. 1 = constant speed, below 1 slows down; 0 counts as 1.",
+        "ZH": "上面的速度每帧乘一次此值。1 为匀速，小于 1 逐渐减慢；0 按 1 计。",
     },
-    ("SCALEANIM", "scaleSpeedZ"): {
-        "EN": "Z-axis scale speed during playback (meshes only).",
-        "ZH": "播放过程中 Z 轴缩放速度（仅模型有 Z 轴）。",
+    ("SCALEANIM", "sizeZAdd"): {
+        "EN": "Added to the Z size ratio every frame; the ratio starts at 1. Only affects meshes.",
+        "ZH": "每帧加到 Z 方向尺寸倍率上的量，倍率从 1 开始。仅对模型有效。",
+    },
+    ("SCALEANIM", "sizeZAddCoef"): {
+        "EN": "The speed above is multiplied by this every frame. 1 = constant speed, below 1 slows down; 0 counts as 1.",
+        "ZH": "上面的速度每帧乘一次此值。1 为匀速，小于 1 逐渐减慢；0 按 1 计。",
     },
     ("SCALEANIM", "animUpdateStart"): {
-        "EN": "Frame time when the per-axis scale animation starts updating.",
-        "ZH": "逐轴缩放动画开始更新的时间（帧）。",
+        "EN": "Frames to wait before any scaling starts.",
+        "ZH": "开始缩放前等待的帧数。",
     },
     # ROTATEANIM
     ("ROTATEANIM", "billboardRotation"): {
@@ -1904,102 +2051,97 @@ FIELD_ANNOTATIONS = {
         "EN": "Memory-alignment padding (-842150656). Do not edit.",
         "ZH": "内存对齐占位符（-842150656）。请勿编辑。",
     },
-    ("LIGHTNING", "unkn02"): {
-        "EN": "Memory-alignment padding between color attributes. Do not edit.",
-        "ZH": "颜色块之间的内存对齐占位符。请勿编辑。",
+    ("LIGHTNING", "useColorRange"): {
+        "EN": "Each bolt picks a random color between Color and Color Range.",
+        "ZH": "开启后每道闪电在颜色与颜色范围之间随机取色。",
     },
-    ("LIGHTNING", "unkn03"): {
-        "EN": "Memory-alignment padding between color attributes. Do not edit.",
-        "ZH": "颜色块之间的内存对齐占位符。请勿编辑。",
+    ("LIGHTNING", "blendMode"): {
+        "EN": _EMISSIVE_TIP_EN,
+        "ZH": _EMISSIVE_TIP_ZH,
     },
-    ("LIGHTNING", "spacer05_00"): {
-        "EN": "Memory-alignment padding (-842150656). Do not edit.",
-        "ZH": "内存对齐占位符（-842150656）。请勿编辑。",
+    ("LIGHTNING", "unknBool05_00"): {
+        "EN": "Unknown switch. Usually off.",
+        "ZH": "作用未知的开关，通常关闭。",
     },
-    ("LIGHTNING", "spacer05_14"): {
-        "EN": "Memory-alignment padding (-842150656). Do not edit.",
-        "ZH": "内存对齐占位符（-842150656）。请勿编辑。",
+    ("LIGHTNING", "unknBool05_14"): {
+        "EN": "Unknown switch. Usually off (on in about 16% of effects).",
+        "ZH": "作用未知的开关，通常关闭（约 16% 开启）。",
     },
-    ("LIGHTNING", "unknFixed00_1"): {
-        "EN": "Fixed at 108. Likely a max node count / subdivision "
-              "precision cap.",
-        "ZH": "固定为 108，可能是最大节点数 / 细分精度上限。",
+    ("LIGHTNING", "section_length"): {
+        "EN": "Section length, fixed at 108. Do not change it.",
+        "ZH": "段长度，固定为 108，请勿修改。",
     },
-    ("LIGHTNING", "color1"): {
-        "EN": "Lightning color 1 (RGBA). color1/color2 are two INDEPENDENT lightning "
-              "palettes: the engine spawns instances in each color AND blends them into a "
-              "third mixed color (red+blue→purple). Shared by both main and branch bolts.",
-        "ZH": "闪电配色1（RGBA）。color1/color2 是两套独立配色：引擎按概率分别生成两色闪电，"
-              "并叠加出第三种混合色（红+蓝→紫）。主线和支线共享此配色系统。",
+    ("LIGHTNING", "color"): {
+        "EN": "Bolt color RGBA (0~255). With Use Color Range on, each bolt picks a "
+              "random color between Color and Color Range.",
+        "ZH": "闪电颜色 RGBA（0～255）。开启颜色范围后，每道闪电在颜色与颜色范围之间"
+              "随机取色。",
     },
-    ("LIGHTNING", "color2"): {
-        "EN": "Lightning color 2 (RGBA). See color1 — independent palette, blends with "
-              "color1 into a third color. Affects both main and branch bolts.",
-        "ZH": "闪电配色2（RGBA）。见 color1——独立配色，与 color1 叠加出第三色，主支线共享。",
+    ("LIGHTNING", "colorRange"): {
+        "EN": "Random color range paired with Color; only works when Use Color Range "
+              "is on.",
+        "ZH": "与颜色配对的随机颜色范围；仅在启用颜色范围时生效。",
     },
-    ("LIGHTNING", "emissive"): {
-        "EN": "Self-emission color (RGB) + overall emissive alpha coefficient (A).",
-        "ZH": "自发光颜色（RGB）+ 整体自发光透明度系数（A）。",
+    ("LIGHTNING", "brightness"): {
+        "EN": "Brightness. Only works when Enable Emissive is on. Common values 1~10, "
+              "occasionally above 200.",
+        "ZH": "亮度。仅在启用自发光时生效。常见值为 1～10，个别高于 200。",
     },
-    ("LIGHTNING", "unkn04"): {
-        "EN": "Float value (commonly 0.0/0.4/1.0…100.0). It may affect emissive intensity; its exact effect is unknown.",
-        "ZH": "浮点值（常见取值 0.0/0.4/1.0…100.0），可能影响发光强度；具体作用未知。",
+    ("LIGHTNING", "brightnessJitter"): {
+        "EN": "Jitter paired with brightness.",
+        "ZH": "与亮度配对的抖动量。",
     },
-    ("LIGHTNING", "unknEnum05_01"): {
-        "EN": "Instance mode flag (lightningInstanceModeFlag). 1=standard single instance; "
-              "2=high-complexity triple instance; any other value=high-complexity double "
-              "instance. Controls instance count AND waveform complexity together.",
-        "ZH": "闪电实例模式标志。1=标准单实例；2=高复杂度三实例；其余值=高复杂度双实例。"
-              "同时控制实例数量与波形弯曲复杂度。",
+    ("LIGHTNING", "smoothLine"): {
+        "EN": "Possibly a smoothing switch: at 1 the bends are smooth; other values (0, 2, "
+              "3, 5) make them sharper and more broken, with no difference between them. "
+              "Usually 1.",
+        "ZH": "可能是平滑开关：为 1 时弯折圆滑；其他取值（0、2、3、5）更尖更碎，彼此看不出区别。"
+              "通常为 1。",
     },
-    ("LIGHTNING", "sineWaveFreq"): {
-        "EN": "Sine wave frequency. 0=lightning disappears (also a spawn precondition); "
-              "0.15≈near-straight; 0.5=default; 10=dense zigzag. Negative = abs value. "
-              "Regular wave shape (vs inflectionPointCount's random jaggedness).",
-        "ZH": "正弦波频率。0=闪电消失（同时是生成必要条件）；0.15≈接近直线；0.5默认；"
-              "10=密集锯齿；负数取绝对值。规律正弦波形（区别于 inflectionPointCount 的随机折线）。",
+    ("LIGHTNING", "waveFrequency"): {
+        "EN": "Wave frequency of the bolt's overall shape. 0 gives a straight line; "
+              "larger values bend it more often. Also sets how many times the texture "
+              "repeats along the bolt: 0.5 = half the texture, 1 = the whole texture once.",
+        "ZH": "闪电大轮廓的波动频率。0 为一条直线，越大弯折越密。同时决定贴图沿闪电长度铺几次："
+              "0.5 铺半张，1 铺一整张。",
     },
-    ("LIGHTNING", "sineWaveFreqJitter"): {
-        "EN": "Random jitter on sineWaveFreq; larger = more per-bolt frequency variation.",
-        "ZH": "正弦波频率随机抖动；越大每条闪电弯折密度差异越大。",
+    ("LIGHTNING", "waveFrequencyJitter"): {
+        "EN": "Random variation of the wave frequency between bolts.",
+        "ZH": "每道闪电波动频率的随机差异。",
     },
-    ("LIGHTNING", "alphaThreshold"): {
-        "EN": "Alpha cutoff threshold (default 0.2). Higher → overall less visible (edges "
-              "clipped); lower → loses texture detail, shows raw geometry. Suggested 0.2~2.",
-        "ZH": "alpha 截断阈值（默认 0.2）。调高→整体越不可见（边缘被截断）；调低→丢失贴图纹理"
-              "细节、呈现几何形态。双向都增透明。建议 0.2~2。",
+    ("LIGHTNING", "poorLineIntensity"): {
+        "EN": "Weakens the bolt: higher values make it thinner, dimmer and less bent. "
+              "Common value 1, also 0.5~0.7.",
+        "ZH": "削弱闪电线条：越大越细、越暗，弯折幅度也越小。常见值为 1，也常用 0.5～0.7。",
     },
-    ("LIGHTNING", "unkn05_05"): {
-        "EN": "Branch disable flag (branchDisableFlag). 0=branches on; non-0=branches fully "
-              "off (hard switch, ignores branch length/radius).",
-        "ZH": "分支禁用标志。0=分支启用；非0=分支完全消失（硬开关，不受支路长度/半径影响）。",
+    ("LIGHTNING", "spawnBranchRangeMin"): {
+        "EN": "Start of the stretch of trunk that grows branches, as a ratio of its "
+              "length: 0 = the head where the bolt starts, 1 = the far end. Usually 0.",
+        "ZH": "主干上长出分支的区间起点，按主干长度的比例计：0 为出生端，1 为末端。通常为 0。",
     },
-    ("LIGHTNING", "unkn05_06"): {
-        "EN": "Branch origin offset (branchOriginOffset, default 0.6). 0=branches spawn far "
-              "from main bolt (hedgehog radial look). Handy debug knob to isolate branches.",
-        "ZH": "分支起始偏移距离（默认 0.6）。0=分支离主线很远、像刺猬向四周放射。"
-              "常用调试：归0 拉开主支线便于单独观察。正负相近。",
+    ("LIGHTNING", "spawnBranchRangeMax"): {
+        "EN": "End of the stretch of trunk that grows branches, as a ratio of its "
+              "length: 0 = the head where the bolt starts, 1 = the far end. Usually 1.",
+        "ZH": "主干上长出分支的区间终点，按主干长度的比例计：0 为出生端，1 为末端。通常为 1。",
     },
-    ("LIGHTNING", "unkn05_07"): {
-        "EN": "Reserved field. Values 0/3/300/3000/-3000 have no visible effect.",
-        "ZH": "保留字段。测 0/3/300/3000/-3000 均无变化。",
+    ("LIGHTNING", "spawnBranchCone"): {
+        "EN": "How far branches open away from the trunk, in degrees. 0 keeps them along "
+              "the trunk; larger opens them wider. Common values 0, 45, 120.",
+        "ZH": "分支相对主干张开的角度（度）。0 时贴着主干，越大张得越开。常见值为 0、45、120。",
     },
-    ("LIGHTNING", "outwardsExpansionSpeed"): {
-        "EN": "Outward expansion speed/radius (NOT path flow speed). 1=default; 100=expands "
-              "outward fast/wide — straight bolts arc outward, complex bolts coil outward.",
-        "ZH": "向外扩展速度/半径（非沿路径流速）。1默认；100=整体大速度大半径外扩——"
-              "直线形态→圆弧扩展，复杂形态→缠绕扩展。",
+    ("LIGHTNING", "waveAmplitude"): {
+        "EN": "Wave amplitude of the bolt's overall shape. Larger bends it wider. "
+              "Common values 1~100.",
+        "ZH": "闪电大轮廓的波动幅度，越大弯得越开。常见值为 1～100。",
     },
-    ("LIGHTNING", "outwardsExpansionSpeedJitter"): {
-        "EN": "Random jitter on outwardsExpansionSpeed; default 1 gives large per-bolt spread.",
-        "ZH": "向外扩展速度随机抖动；默认 1，每条闪电外扩速度/半径差异较大，产生自然不规则感。",
+    ("LIGHTNING", "waveAmplitudeJitter"): {
+        "EN": "Random variation of the wave amplitude between bolts.",
+        "ZH": "每道闪电波动幅度的随机差异。",
     },
-    ("LIGHTNING", "unkn05_10"): {
-        "EN": "Lightning opacity (lightningOpacity). 0=invisible, 10=normal; effective 0~10. "
-              "⚠ Negative triggers int16 overflow (unstable, e.g. -42000 wraps to invisible) "
-              "— do not use negatives.",
-        "ZH": "闪电不透明度。0=消失，10=正常；有效区间 0~10。"
-              "⚠ 负数触发 int16 溢出（不稳定，如 -42000 回绕变消失）——勿用负数。",
+    ("LIGHTNING", "lineWidthScale"): {
+        "EN": "Multiplier for line width and glow only; the shape does not change. "
+              "Values above 1 have no effect. Common values 0.7~1.",
+        "ZH": "只缩放线宽和辉光，形状不变。大于 1 时无效。常见值为 0.7～1。",
     },
     ("LIGHTNING", "unknEnum05_11"): {
         "EN": "Transparency level B (lightningTransparencyLevel). 1=most opaque, 3=default, "
@@ -2008,28 +2150,31 @@ FIELD_ANNOTATIONS = {
         "ZH": "闪电透明度等级B。1最不透明，3默认，越大越透明；有效 1~300+。"
               "负数=完全透明（稳定无溢出）。仅整数。精度低于 unkn05_10。",
     },
-    ("LIGHTNING", "unknFlag05_12"): {
-        "EN": "Flow & fade mode (lightningFlowAndFadeMode). 0=faster flow + keep fade-out; "
-              "1=default (standard flow + fade); any other value=no flow change + fade-out "
-              "cancelled (hard cut at end of life). Integer only.",
-        "ZH": "流光与淡出模式。0=流光加速+保留淡出；1=默认（标准流光+淡出渐隐）；"
-              "非0非1=流光无变化+淡出取消（生命周期结束直接硬切消失）。仅整数。",
+    ("LIGHTNING", "vanishMode"): {
+        "EN": "Order in which the bolt breaks apart when it vanishes. 0 and 1 vanish in "
+              "opposite directions; other values may cut it off without fading.",
+        "ZH": "闪电消失时的断开顺序。0 与 1 的消失方向相反；其他取值可能直接消失、不再淡出。",
     },
-    ("LIGHTNING", "unknEnum05_13"): {
-        "EN": "Reserved. No visible change at 0/1/10/negative.",
-        "ZH": "保留字段。测 0/1/10/负数均无明显变化。",
+    ("LIGHTNING", "lightningType"): {
+        "EN": "Possibly the lightning type. 0 and 2 look the same; 3 makes the bolt longer "
+              "with branches running along the trunk; 1 and 5 draw nothing. Usually 2.",
+        "ZH": "可能是闪电类型。0 与 2 效果相同；3 时闪电更长、分支贴着主干；1 和 5 不显示。"
+              "通常为 2。",
     },
-    ("LIGHTNING", "targetBoneID"): {
-        "EN": "Target bone ID (default 200). Lightning extends from origin to this bone.",
-        "ZH": "靶骨 ID（默认 200）。闪电从起点延伸到此骨骼位置。",
+    ("LIGHTNING", "terminalJointNo"): {
+        "EN": "Bone the bolt grows toward. Once it reaches the bone it stops there "
+              "instead of growing on. Its length still comes from the trunk length, so a "
+              "bone that is too far away is not reached. -1 = no bone.",
+        "ZH": "闪电朝向生长的骨骼编号。到达骨骼后停在那里，不再继续延伸；长度仍由主干长度"
+              "决定，骨骼太远时够不到。-1 表示不指向骨骼。",
     },
     ("LIGHTNING", "unknEnum05_16"): {
-        "EN": "Reserved. No visible change across many values.",
-        "ZH": "保留字段。测多个数值均无明显变化。",
+        "EN": "No visible effect.",
+        "ZH": "修改后无可见效果。",
     },
     ("LIGHTNING", "unknFlag05_17"): {
-        "EN": "Reserved. No visible change at 1/2/3/5/10/100/1000/negative.",
-        "ZH": "保留字段。测 1/2/3/5/10/100/1000/负数均无明显变化。",
+        "EN": "No visible effect.",
+        "ZH": "修改后无可见效果。",
     },
     ("LIGHTNING", "EPVColorSlot1"): {
         "EN": 'EPV colour slot id. The .epv (Effect Provider) that calls this .efx carries 7 slots; each slot stores colour / brightness style attributes under a self-assigned id. Non-zero here means: take the attribute from that slot instead of the value on this attribute. 0 = use the local value, so editing the local colour has no effect while a slot id is set.',
@@ -2039,397 +2184,24 @@ FIELD_ANNOTATIONS = {
         "EN": 'EPV colour slot id. The .epv (Effect Provider) that calls this .efx carries 7 slots; each slot stores colour / brightness style attributes under a self-assigned id. Non-zero here means: take the attribute from that slot instead of the value on this attribute. 0 = use the local value, so editing the local colour has no effect while a slot id is set.',
         "ZH": 'EPV 颜色槽位 id。调用本 .efx 的 .epv（Effect Provider）里带 7 个槽位，每个槽位按自定义 id 存着颜色/亮度一类属性。这里写非 0 就表示：改用对应 id 槽位里的属性，顶掉本属性上的值。0 = 用本地值——所以只要槽位 id 非 0，在这里改颜色是不生效的。',
     },
-    ("LIGHTNING", "unknFixed05_20"): {
-        "EN": "⚠ Caution: do NOT set to 0 (possible crash). Likely memory layout / render "
-              "batch related. Default 96.",
-        "ZH": "⚠ 请勿设为 0，可能导致崩溃。建议保留默认值 96。",
-    },
-    ("LIGHTNING", "unkn05_21"): {
-        "EN": "⚠ DO NOT MODIFY. 0xCCCCCD00 = uninitialized-memory fill pattern / engine "
-              "internal pointer. Modifying crashes the game.",
-        "ZH": "⚠ 禁止修改。0xCCCCCD00 = 未初始化内存填充值/引擎内部指针，修改导致崩溃。",
-    },
-    ("LIGHTNING", "unknFixed05_22"): {
-        "EN": "⚠ DO NOT MODIFY. Setting to 0 crashes the game; engine-internal key system "
-              "parameter (likely pointer/struct-ref table with unkn05_23/24).",
-        "ZH": "⚠ 禁止修改。归0直接崩溃；引擎内部关键系统参数（疑与 unkn05_23/24 同属指针/结构体表）。",
-    },
-    ("LIGHTNING", "unknFixed05_23"): {
-        "EN": "⚠ DO NOT MODIFY. Modifying crashes the game; engine-internal pointer / "
-              "struct reference.",
-        "ZH": "⚠ 禁止修改。修改导致崩溃；引擎内部指针/结构体引用。",
-    },
-    ("LIGHTNING", "unknFixed05_24"): {
-        "EN": "⚠ DO NOT MODIFY. Modifying crashes the game; engine-internal pointer / "
-              "struct reference.",
-        "ZH": "⚠ 禁止修改。修改导致崩溃；引擎内部指针/结构体引用。",
-    },
-    ("LIGHTNING", "inflectionPointCount"): {
-        "EN": "Main-bolt 1st-layer inflection point count (default 9). 0=no disappear but "
-              "stuttery motion; 1≈straight; 200=dense coiled ball. Low=straight+stutter, "
-              "high=complex+smooth. Pairs with inflectionPointCount2 (both layers).",
-        "ZH": "主线第一层拐点数量（默认 9）。0=不消失但运动顿挫；1≈直线；200=密集螺旋团。"
-              "低=变直+顿挫，高=复杂+丝滑。与 inflectionPointCount2 双层叠加，任一过低都顿挫。",
-    },
-    ("LIGHTNING", "uInflectionAngleLimit"): {
-        "EN": "U inflection angle limit (default 14). Small=distribution收束 near straight "
-              "(complexity unaffected); large=wide random spread + complexity drops (side "
-              "effect). Subtle/gentle vs vInflectionAngleLimit. Negative ~ positive.",
-        "ZH": "倾角限制（默认 14）。小=分布收束趋直线（复杂度不变）；大=分布范围大、随机感强、"
-              "复杂度降低（高值副作用）。影响细腻温和（v 版影响更大）。正负相近。",
-    },
-    ("LIGHTNING", "uInflectionAngleLimitJitter"): {
-        "EN": "Random jitter on uInflectionAngleLimit (default 4).",
-        "ZH": "倾角限制随机抖动（默认 4）。",
-    },
-    ("LIGHTNING", "vInflectionAngleLimit"): {
-        "EN": "V inflection angle limit (default 0.9). Same role as uInflectionAngleLimit "
-              "but STRONGER/more visible. Use u for coarse, v for fine control. Negative ~ "
-              "positive.",
-        "ZH": "弯曲角极限（默认 0.9）。与倾角限制功能相同但影响更大更明显。u 粗调、v 精调。正负相近。",
-    },
-    ("LIGHTNING", "vInflectionAngleLimitJitter"): {
-        "EN": "Random jitter on vInflectionAngleLimit (default 0).",
-        "ZH": "弯曲角极限随机抖动（默认 0）。",
-    },
-    ("LIGHTNING", "inflectionPointCount2"): {
-        "EN": "Main-bolt 2nd-layer inflection point count (default 10) — controls the MAIN "
-              "bolt (not branches). -1=main bolt vanishes. Stacks with inflectionPointCount "
-              "(dual-layer system); either too low → stutter.",
-        "ZH": "主线第二层拐点数量（默认 10）——控制主线（非分支）。-1=主线消失。"
-              "与 inflectionPointCount 双层叠加，任一过低都顿挫。",
-    },
-    ("LIGHTNING", "uInflectionAngleLimit2"): {
-        "EN": "Second-layer U angle limit (default 2). Exact effect unknown.",
-        "ZH": "第二层倾角范围（默认 2）。具体作用未知。",
-    },
-    ("LIGHTNING", "uInflectionAngleLimitJitter2"): {
-        "EN": "Random component of uInflectionAngleLimit2 (default 0). Exact effect "
-              "unknown.",
-        "ZH": "uInflectionAngleLimit2 的随机分量（默认 0）。具体作用未知。",
-    },
-    ("LIGHTNING", "vInflectionAngleLimit2"): {
-        "EN": "Second-layer V angle limit (default 0.6). Exact effect unknown.",
-        "ZH": "第二层弯曲角范围（默认 0.6）。具体作用未知。",
-    },
-    ("LIGHTNING", "vInflectionAngleLimitJitter2"): {
-        "EN": "Random component of vInflectionAngleLimit2 (default 0). Exact effect "
-              "unknown.",
-        "ZH": "vInflectionAngleLimit2 的随机分量（默认 0）。具体作用未知。",
-    },
-    ("LIGHTNING", "glow"): {
-        "EN": "Main-bolt glow (default 0.6). 0=none, larger=stronger halo. Negative=main "
-              "bolt turns black (branches unaffected — main/branch glow are independent).",
-        "ZH": "主线发光（默认 0.6）。0=无，越大辉光越强。负数=主线变黑（支线不受影响——"
-              "主/支发光系统独立，支线见 unkn07_09）。",
-    },
-    ("LIGHTNING", "glowJitter"): {
-        "EN": "Random jitter on glow (default 0.4). Key for flicker — near/over glow value, "
-              "some bolts dim to ~0 (simulates unstable real lightning halo).",
-        "ZH": "发光随机抖动（默认 0.4）。模拟真实闪电不稳定光晕的关键——接近/超过 glow 时部分闪电"
-              "亮度趋0，明显忽明忽暗。",
-    },
-    ("LIGHTNING", "length"): {
-        "EN": "Main-bolt total length (default 70).",
-        "ZH": "闪电主线总长度（默认 70）。",
-    },
-    ("LIGHTNING", "lengthJitter"): {
-        "EN": "Random length jitter (default 140 > base 70 → large per-bolt variation). "
-              "0=all bolts identical length.",
-        "ZH": "长度随机抖动（默认 140，大于基础 70 → 长短差异极大）。0=所有闪电长度一致。",
-    },
-    ("LIGHTNING", "width"): {
-        "EN": "Bolt line width (default 7).",
-        "ZH": "闪电线条宽度（默认 7）。",
-    },
-    ("LIGHTNING", "widthJitter"): {
-        "EN": "Random width jitter (default 6). 0=all bolts identical width.",
-        "ZH": "宽度随机抖动（默认 6）。0=所有闪电宽度一致。",
-    },
-    ("LIGHTNING", "startWidth"): {
-        "EN": "Start width (default 1). Gradient coefficient affecting the WHOLE main bolt's "
-              "width+glow, strongest at start, decaying to the end. Does NOT affect "
-              "branches. Set to 0 → main bolt vanishes, only branches remain (cleanest "
-              "main-bolt off switch).",
-        "ZH": "开始宽度（默认 1）。渐变系数，影响整条主线的宽度+辉光，起始端最强、向末端递减。"
-              "不影响支线。归0=主线消失只留支线（最干净的主线开关）。",
-    },
-    ("LIGHTNING", "uvRepetitionStart"): {
-        "EN": "UV repetition start (default 1). 0=lightning disappears (bad UV); large=texture "
-              "stretched/repeated along the bolt (knot look), more segments. Geometry "
-              "unaffected, texture-only.",
-        "ZH": "UV 重复开始（默认 1）。0=闪电消失（UV 异常）；越大贴图沿绳方向拉伸重复、段数增多"
-              "（绳结感）。不影响几何形态，纯贴图效果。",
-    },
-    ("LIGHTNING", "endWidth"): {
-        "EN": "End width (default 1). Stretches main-bolt texture width near the end "
-              "(bottom/end影响更大). Geometry unaffected; does not affect branches.",
-        "ZH": "结束宽度（默认 1）。拉伸主线末端贴图宽度（末端影响更大，上下不对称）。"
-              "不影响几何形态，不影响支线。",
-    },
-    ("LIGHTNING", "uvRepetitionEnd"): {
-        "EN": "UV repetition end (default 0). Non-0=bolt splits into segment pieces (segment "
-              "split look, vs uvRepetitionStart's knot look). Geometry unaffected.",
-        "ZH": "UV 重复结束（默认 0）。非0=闪电变成数段线段（线段分割感，区别于 uvRepetitionStart"
-              "的绳结感）。不影响几何形态。正负相近。",
-    },
-    ("LIGHTNING", "unknFixed05_45"): {
-        "EN": "⚠ Caution: do NOT set to 0 (possible crash). No visible change at 95/97/100/50. "
-              "Default 96.",
-        "ZH": "⚠ 谨慎：不要归0（可能崩溃）。测 95/97/100/50 无明显变化。默认 96。",
-    },
-    ("LIGHTNING", "unkn05_46"): {
-        "EN": "⚠ DO NOT MODIFY. 0xCCCCCC00 = uninitialized-memory fill / engine internal "
-              "pointer. Modifying crashes the game.",
-        "ZH": "⚠ 禁止修改。0xCCCCCC00 = 未初始化内存填充值/引擎内部指针，修改导致崩溃。",
-    },
-    ("LIGHTNING", "unknBitmask05_47"): {
-        "EN": "Branch lightning count A (branchLightningCount, default 1). 0=sharply fewer "
-              "(not gone); 10/100=more; ≥500=invisible + GLOBAL render crash (all scene FX "
-              "flicker). ⚠ Negative crashes. Safe range 0~100.",
-        "ZH": "支路闪电数量A（默认 1）。0=锐减但不消失；10/100=增多；≥500=不可见+触发全局渲染崩溃"
-              "（场景所有特效闪烁）。⚠ 负数崩溃。安全范围 0~100。",
-    },
-    ("LIGHTNING", "unknFlag05_48"): {
-        "EN": "Branch lightning count B (branchLightningCountB, default 1). Affects main+branch "
-              "render layer; too high=local render glitch (distance-limited, FX flicker when "
-              "near, occasionally visible per viewing angle).",
-        "ZH": "支路闪电数量B（默认 1）。同时影响主/支渲染层级；过高=局部渲染层级异常"
-              "（受距离限制，越近影响越大，特定视角偶尔可见）。",
-    },
-    ("LIGHTNING", "unknBitmask06_0"): {
-        "EN": "Branch double mode: 0 = one branch per point, non-0 = two per point.",
-        "ZH": "支路双倍模式：0=每点 1 条分支，非 0=每点 2 条。",
-    },
-    ("LIGHTNING", "unknBitmask06_1"): {
-        "EN": "Branch complexity and flow mode (default 3). Controls branch inflection "
-              "count plus sine frequency; larger values switch on dynamic flow. "
-              "⚠ Negative values crash the game.",
-        "ZH": "支路复杂度与流动模式（默认 3）。控制分支拐点数与正弦频率，增大则激活动态流光。"
-              "⚠ 负数会导致游戏崩溃。",
-    },
-    ("LIGHTNING", "radiusLimit"): {
-        "EN": "Branch spread max radius (default 5). 0=收束 but not fully gone (other params "
-              "contribute); 250=huge sphere/box spread. Positive ~ negative.",
-        "ZH": "分支扩散最大半径（默认 5）。0=收束但未完全消失（受 unkn05_06 等影响）；"
-              "250=球/方形大范围包围。正负相同。",
-    },
-    ("LIGHTNING", "radiusLimitJitter"): {
-        "EN": "Random jitter on radiusLimit (default 4). Even at 0, branches don't fully "
-              "collapse to a line (other params contribute).",
-        "ZH": "半径极限随机抖动（默认 4）。归0 仍不能让分支完全收束成线（受其它参数共同影响）。",
-    },
-    ("LIGHTNING", "unkn07_02"): {
-        "EN": "Branch inflection angle limit (branchInflectionAngleLimit, default 0.8). Large "
-              "→ branch complexity drops to ~1 inflection + bigger spread. BRANCH-ONLY "
-              "(branch counterpart of vInflectionAngleLimit). Positive ~ negative.",
-        "ZH": "支线弯曲角极限（默认 0.8）。大=支线复杂度降为约 1 个拐点+扩散增大。仅影响支线"
-              "（= vInflectionAngleLimit 的支线版）。正负相近。",
-    },
-    ("LIGHTNING", "unknFixed07_03"): {
-        "EN": "Random jitter on unkn07_02 (branch-only, default 0). Positive ~ negative.",
-        "ZH": "支线弯曲角极限抖动（仅影响支线，默认 0）。正负相近，可与 unkn07_02 叠加。",
-    },
-    ("LIGHTNING", "unknBitmask07_04"): {
-        "EN": "Branch complexity/flow mode B switch (branchComplexityFlowModeB, default 0). "
-              "0=off (unkn07_05 inert); 1~150=on (recommended); >150 affects GLOBAL FX "
-              "flicker. ⚠ Negative crashes. Also feeds complexity calc; pair high 07_04 + "
-              "moderate 07_05 for arc-flow look.",
-        "ZH": "支线复杂度流动模式B开关（默认 0）。0=关（unkn07_05 无效）；1~150=开（建议）；"
-              ">150 影响全局闪烁。⚠ 负数崩溃。数值也参与复杂度计算；高 07_04+适中 07_05=电弧流动扩散。",
-    },
-    ("LIGHTNING", "unkn07_05"): {
-        "EN": "Branch complexity/spread randomness (default 0.1). Requires unkn07_04≥1. High "
-              "values increase spread/randomness (apparent complexity drops to big simple "
-              "folds at 100+, ~unkn07_02=800).",
-        "ZH": "支线复杂度/扩散范围随机性（默认 0.1）。需 unkn07_04≥1 才生效。值越大扩散/随机越强"
-              "（100+ 时趋向大范围简单折线，≈unkn07_02=800）。",
-    },
-    ("LIGHTNING", "unkn07_06"): {
-        "EN": "Random jitter on unkn07_05 (default 0.2). Requires unkn07_04≥1.",
-        "ZH": "unkn07_05 的随机抖动（默认 0.2）。需 unkn07_04≥1 才生效。",
-    },
-    ("LIGHTNING", "unkn07_07"): {
-        "EN": "Reserved. No visible change at positive/negative values.",
-        "ZH": "保留字段。测正负数值均无明显变化。",
-    },
-    ("LIGHTNING", "unknFixed07_08"): {
-        "EN": "Reserved. No visible change across many values.",
-        "ZH": "保留字段。测多个数值均无明显变化。",
-    },
-    ("LIGHTNING", "unkn07_09"): {
-        "EN": "Branch glow (branchGlow, default 1). Larger=brighter branches; negative=branch "
-              "turns black (main bolt unaffected). Branch counterpart of glow.",
-        "ZH": "支线发光（默认 1）。越大支线越亮；负数=支线变黑（主线不受影响）。对应主线 glow。",
-    },
-    ("LIGHTNING", "unkn07_10"): {
-        "EN": "Branch glow jitter (branchGlowJitter, default 0). Non-0=per-branch brightness "
-              "flicker. Branch counterpart of glowJitter.",
-        "ZH": "支线发光抖动（默认 0）。非0=支线亮度随机闪烁。对应主线 glowJitter。",
-    },
-    ("LIGHTNING", "branchLength"): {
-        "EN": "Branch length (default 30). 0=branches gone; negative=direction reversed. "
-              "Branch inflection/sine are independent of main bolt (stay near-straight "
-              "unless driven by unkn07_04/05). Branches never extend in the main's forward "
-              "direction (only sideways/backward).",
-        "ZH": "支路长度（默认 30）。0=分支消失；负数=方向反转。分支拐点/正弦频率不受主线影响、"
-              "趋直线（除非配合 unkn07_04/05）。分支永不朝主干正向延伸，只向侧/反向生成。",
-    },
-    ("LIGHTNING", "branchLengthJitter"): {
-        "EN": "Random branch length jitter (default 20).",
-        "ZH": "支路长度随机抖动（默认 20）。",
-    },
-    ("LIGHTNING", "unkn07_13"): {
-        "EN": "Branch start width (default 6). Stretches branch texture start width. "
-              "Counterpart of main startWidth. Positive ~ negative.",
-        "ZH": "支线开始宽度（默认 6）。拉伸支线起始端贴图宽度。对应主线 startWidth。正负相同。",
-    },
-    ("LIGHTNING", "unkn07_14"): {
-        "EN": "Branch end width (default 4). Counterpart of main endWidth.",
-        "ZH": "支线结束宽度（默认 4）。对应主线 endWidth。",
-    },
-    ("LIGHTNING", "unkn07_15"): {
-        "EN": "Branch start width jitter (default 1). Branch-only (no main counterpart).",
-        "ZH": "支线开始宽度抖动（默认 1）。支线独有，主线无对应。",
-    },
-    ("LIGHTNING", "unkn07_16"): {
-        "EN": "Branch UV repetition start (default 1). More segment splits, concentrated "
-              "near start. Texture-only. Counterpart of uvRepetitionStart.",
-        "ZH": "支线 UV 重复开始（默认 1）。分割点增多、集中在起始段。纯贴图效果。对应主线 "
-              "uvRepetitionStart。正负相近。",
-    },
-    ("LIGHTNING", "unkn07_17"): {
-        "EN": "Branch UV repetition end (default 1). Segment splits concentrated near the "
-              "end (opposite of unkn07_16). Counterpart of uvRepetitionEnd.",
-        "ZH": "支线 UV 重复结束（默认 1）。分割点集中在结束段（与 unkn07_16 位置相反）。"
-              "对应主线 uvRepetitionEnd。",
-    },
-    ("LIGHTNING", "unkn07_18"): {
-        "EN": "Branch end width jitter (default 1). Branch-only (no main counterpart).",
-        "ZH": "支线结束宽度抖动（默认 1）。支线独有，主线无对应。",
-    },
-    ("LIGHTNING", "unknFixed07_19"): {
-        "EN": "⚠ DO NOT MODIFY. Extreme float (~1.3e-43); editing may break the effect.",
-        "ZH": "⚠ 请勿修改。此值为极端浮点（约 1.3e-43），修改可能破坏特效。",
-    },
-    ("LIGHTNING", "unkn07_20"): {
-        "EN": "⚠ DO NOT MODIFY. Extreme float (~-1.35e+08); editing may break the effect.",
-        "ZH": "⚠ 请勿修改。此值为极端浮点（约 -1.35e+08），修改可能破坏特效。",
-    },
-    ("LIGHTNING", "unknEnum07_21"): {
-        "EN": "⚠ DO NOT MODIFY. Setting non-0 crashes (alone or with 22/23/26); pointer/"
-              "struct-ref region.",
-        "ZH": "⚠ 禁止修改。改非0崩溃（单独或与 22/23/26 同改）；指针/结构体引用区。",
-    },
-    ("LIGHTNING", "unknFlag07_22"): {
-        "EN": "⚠ DO NOT MODIFY. Crashes when set non-0; pointer/struct-ref region.",
-        "ZH": "⚠ 禁止修改。改非0崩溃；指针/结构体引用区。",
-    },
-    ("LIGHTNING", "unknEnum07_23"): {
-        "EN": "⚠ DO NOT MODIFY. Crashes when set non-0; pointer/struct-ref region.",
-        "ZH": "⚠ 禁止修改。改非0崩溃；指针/结构体引用区。",
-    },
-    ("LIGHTNING", "unknBitmask07_24"): {
-        "EN": "⚠ DO NOT MODIFY. Extreme float (~4.2e-45); editing may break the effect.",
-        "ZH": "⚠ 请勿修改。此值为极端浮点（约 4.2e-45），修改可能破坏特效。",
-    },
-    ("LIGHTNING", "unkn07_25"): {
-        "EN": "Reserved. No visible change across many values (default 20).",
-        "ZH": "保留字段。测多个数值均无明显变化（默认 20）。",
-    },
-    ("LIGHTNING", "unkn07_26"): {
-        "EN": "⚠ DO NOT MODIFY. Crashes when set non-0 (same region as 21/22/23).",
-        "ZH": "⚠ 禁止修改。改非0崩溃（与 21/22/23 同区）。",
-    },
-    ("LIGHTNING", "unkn07_27"): {
-        "EN": "Reserved. No visible change across many values (default 0.5).",
-        "ZH": "保留字段。测多个数值均无明显变化（默认 0.5）。",
-    },
-    ("LIGHTNING", "unknFixed08_0"): {
-        "EN": "Fixed at 0. Lightning does not read it — changing it "
-              "has no effect.",
-        "ZH": "固定为 0。Lightning 不读取此值，改动无效果。",
-    },
-    ("LIGHTNING", "unkn09"): {
-        "EN": "Reserved/padding array (20 floats) — not read by lightning (no effect).",
-        "ZH": "保留/填充数组（20 个 float）——lightning 未读取（无效果）。",
-    },
-    ("LIGHTNING", "unkn10_0"): {
-        "EN": "Lightning does not read it — changing it has no effect.",
-        "ZH": "lightning 未读取——改动无效果。",
-    },
-    ("LIGHTNING", "unknEnum10_1"): {
-        "EN": "Lightning does not read it — changing it has no effect.",
-        "ZH": "lightning 未读取——改动无效果。",
-    },
-    ("LIGHTNING", "unknFixed10_3"): {
-        "EN": "Fixed at 0. Lightning does not read it — changing it "
-              "has no effect.",
-        "ZH": "固定为 0。Lightning 不读取此值，改动无效果。",
-    },
-    ("LIGHTNING", "unkn11_1"): {
-        "EN": "Expansion slot, 0 in almost all common use — no effect.",
-        "ZH": "预留位，中绝大多数为 0——无效果。",
-    },
-    ("LIGHTNING", "unknFixed12_0"): {
-        "EN": "Fixed at 0. Lightning does not read it — changing it "
-              "has no effect.",
-        "ZH": "固定为 0。Lightning 不读取此值，改动无效果。",
-    },
-    ("LIGHTNING", "unknAngle13_0"): {
-        "EN": "Angle value, 360 in almost all common use. The closest thing to a "
-              "'rotation angle' in this block, but 0/90/180/720 all look identical — the "
-              "slight twist of a bolt comes from the texture/shader, not from here.",
-        "ZH": "角度值，中绝大多数为 360。本块里最像\"旋转角度\"的一项，但 0/90/180/720 "
-              "看上去完全一样——闪电的细微扭转来自贴图/shader，与此无关。",
-    },
-    ("LIGHTNING", "unknFixed13_1"): {
-        "EN": "Fixed at 0. Lightning does not read it — changing it "
-              "has no effect.",
-        "ZH": "固定为 0。Lightning 不读取此值，改动无效果。",
-    },
-    ("LIGHTNING", "unknFixed13_2"): {
-        "EN": "Fixed at 0. Lightning does not read it — changing it "
-              "has no effect.",
-        "ZH": "固定为 0。Lightning 不读取此值，改动无效果。",
-    },
-    ("LIGHTNING", "unknEnum13_3"): {
-        "EN": "Almost always 0 across common use (rarely 2 or 3). Lightning does not "
-              "read it — changing it has no effect.",
-        "ZH": "中绝大多数为 0（罕见 2 或 3）。lightning 未读取——改动无效果。",
-    },
-    ("LIGHTNING", "unknFixed13_4"): {
-        "EN": "Always 1 across common use. Lightning does not read it — changing it "
-              "has no effect.",
-        "ZH": "中恒为 1。lightning 未读取——改动无效果。",
-    },
-    ("LIGHTNING", "unknFixed13_5"): {
-        "EN": "Always 1 across common use. Lightning does not read it — changing it "
-              "has no effect.",
-        "ZH": "中恒为 1。lightning 未读取——改动无效果。",
-    },
+    **_lightning_annotations(),
     ("LIGHTNING", "unknFixed14_2"): {
-        "EN": "Always 38 across common use. Lightning does not read it — changing it "
-              "has no effect.",
-        "ZH": "中恒为 38。lightning 未读取——改动无效果。",
+        "EN": "Section length, fixed at 38. Do not change it.",
+        "ZH": "段长度，固定为 38，请勿修改。",
     },
     ("LIGHTNING", "unknEnum16"): {
-        "EN": "Reserved. No change at 1/100/-1.",
-        "ZH": "保留字段。测 1/100/-1 无变化。",
+        "EN": "No visible effect.",
+        "ZH": "修改后无可见效果。",
     },
 
     # ─── 常见取值提示 ──────────────────────────────────────────────────────────
     # 提示的常见范围不是字段的合法值限制。
     # ALPHACORRECTION 的对应头字段名为 unkn0。
-    ("ALPHACORRECTION", "unkn0"): {
+    ("ALPHACORRECTION", "typeFlag"): {
         "EN": "Header field present in most attribute types, a type/category "
               "marker rather than a tunable value. Common range: 1~11 (rare outliers up to 45).",
         "ZH": "大部分 attribute 都有的头部字段，是类型/分类标记，非可调参数。常见范围 "
               "1~11（个别情况可达 45）。",
-    },
-    ("ALPHACORRECTION", "unknFlag2"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
     },
     ("BILLBOARD2D", "scaleJitter"): {
         "EN": "Common range: 0~100.",
@@ -2441,21 +2213,9 @@ FIELD_ANNOTATIONS = {
         "ZH": "大部分 attribute 都有的头部字段，是类型/分类标记，非可调参数。常见取值为 "
               "[1, 5, 6, 7, 8, 10]。",
     },
-    ("BILLBOARD2D", "applicationRule"): {
-        "EN": "Enum. Common values: [0, 4, 12, 32]. 4=Flowmap animates continuously "
-              "(loops). 12=Flowmap plays once and stops at the end.",
-        "ZH": "枚举。常见取值为 [0, 4, 12, 32]。4=流动贴图持续循环流动；"
-              "12=流动贴图只播放一次，到终点后停止。",
-    },
-    ("BILLBOARD2D", "useColorRange"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
-    },
     ("BILLBOARD2D", "blendMode"): {
-        "EN": "Additive (glow) blending instead of normal alpha blending. Off = alpha blend "
-              "(can show black at normal brightness); on = additive.",
-        "ZH": "用叠加（发光）混合代替普通的 alpha 混合。不勾=alpha 混合（正常亮度下可显示黑色）；"
-              "勾选=add 叠加混合。",
+        "EN": _EMISSIVE_TIP_EN,
+        "ZH": _EMISSIVE_TIP_ZH,
     },
     ("BILLBOARD2D", "correctColorNo"): {
         "EN": 'EPV colour slot id. The .epv (Effect Provider) that calls this .efx carries 7 slots; each slot stores colour / brightness style attributes under a self-assigned id. Non-zero here means: take the attribute from that slot instead of the value on this attribute. 0 = use the local value, so editing the local colour has no effect while a slot id is set.',
@@ -2464,18 +2224,6 @@ FIELD_ANNOTATIONS = {
     ("BILLBOARD2D", "colorRangeCorrectColorNo"): {
         "EN": 'EPV colour slot id, same mechanism as correctColorNo. Exactly which attribute this targets is unknown; non-zero takes the attribute from that slot instead of the value here. 0 = use the local value.',
         "ZH": 'EPV 颜色槽位 id，机制同 correctColorNo。具体对应哪个属性未知；写非 0 就改用对应 id 槽位里的属性，顶掉本属性上的值；0 = 用本地值。',
-    },
-    ("BILLBOARD2D", "flowmapSpeedJitter"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
-    },
-    ("BILLBOARD2D", "flowmapStrength"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
-    },
-    ("BILLBOARD2D", "flowmapStrengthJitter"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
     },
     ("BILLBOARD2D", "unknEnum5_1"): {
         "EN": "Common values: [0, 1, 3].",
@@ -2489,37 +2237,13 @@ FIELD_ANNOTATIONS = {
         "EN": 'EPV colour slot id, same mechanism as correctColorNo. Exactly which attribute this targets is unknown; non-zero takes the attribute from that slot instead of the value here. 0 = use the local value.',
         "ZH": 'EPV 颜色槽位 id，机制同 correctColorNo。具体对应哪个属性未知；写非 0 就改用对应 id 槽位里的属性，顶掉本属性上的值；0 = 用本地值。',
     },
-    ("BILLBOARD3D", "flowmapSpeedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("BILLBOARD3D", "flowmapSpeedCoefJitter"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
-    },
-    ("BILLBOARD3D", "flowmapSpeedJitter"): {
-        "EN": "Common range: 0~100.",
-        "ZH": "常见取值在 0~100 之间。",
-    },
-    ("BILLBOARD3D", "flowmapStrengthCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("BILLBOARD3D", "flowmapStrengthCoefJitter"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
-    },
-    ("BILLBOARD3D", "flowmapStrengthJitter"): {
-        "EN": "Common range: 0~100.",
-        "ZH": "常见取值在 0~100 之间。",
+    ("BILLBOARD3D", "enableGPUParticle"): {
+        "EN": "When on, extra brightness is added on top of Brightness; the particle glows even at Brightness 0.",
+        "ZH": "开启后在亮度之外叠加额外的亮度，亮度为 0 时也会发光。",
     },
     ("BILLBOARD3D", "divideNum"): {
         "EN": "Common values: [0, 1, 2, 3, 4, 10].",
         "ZH": "常见取值为 [0, 1, 2, 3, 4, 10]。",
-    },
-    ("BILLBOARD3D", "enableGPUParticle"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
     },
     ("BILLBOARD3D", "fieldInfluenceRate"): {
         "EN": "Common range: 0~1.",
@@ -2543,13 +2267,13 @@ FIELD_ANNOTATIONS = {
         "ZH": "结构性剩余长度标记（=块总字节数-8），由引擎计算，非可调参数。常见取值为 "
               "[5, 30, 44]。",
     },
-    ("BLINK", "minRate"): {
-        "EN": "Lower bound of the flicker range — the blink always spans the full minRate~maxRate range, not just the edges of it.",
-        "ZH": "闪烁摆动范围的下限——闪烁始终会撑满 minRate~maxRate 之间的整个区间，不只是碰到边缘。",
+    ("BLINK", "minAlphaRate"): {
+        "EN": "Lowest alpha multiplier the blink reaches. The blink always sweeps the whole range between the min and max, not just its ends.",
+        "ZH": "闪烁时透明度倍率的下限。闪烁会扫过最小到最大之间的整个区间，不只停在两端。",
     },
-    ("BLINK", "maxRate"): {
-        "EN": "Upper bound of the flicker range (pairs with minRate).",
-        "ZH": "闪烁摆动范围的上限（与 minRate 配对使用）。",
+    ("BLINK", "maxAlphaRate"): {
+        "EN": "Highest alpha multiplier the blink reaches.",
+        "ZH": "闪烁时透明度倍率的上限。",
     },
     ("BLINK", "lowFrequency"): {
         "EN": "Blink speed of the low-frequency channel; adds together with the high-frequency channel. At 0 this channel stops oscillating. To turn the channel off, set lowFrequencyWidth to 0.",
@@ -2652,8 +2376,8 @@ FIELD_ANNOTATIONS = {
               "360=完全不生成。配上横向限制就能切出球体的一个角。",
     },
     ("EMITTERSHAPE3D", "unknFlag4"): {
-        "EN": "0/1, exact mechanism unclear. Mostly 1.",
-        "ZH": "0/1，具体机制不明，大部分情况下取 1。",
+        "EN": "Purpose unknown. Usually on.",
+        "ZH": "作用未知，大多开启。",
     },
     ("EMITTERSHAPE3D", "rayCastDependency"): {
         "EN": "How a RayCast hit distance is applied to the spawn range. "
@@ -2702,13 +2426,13 @@ FIELD_ANNOTATIONS = {
         "ZH": "常见取值为 0/1。",
     },
     ("EXTERNREFERENCE", "trigger_condition"): {
-        "EN": "Default: pick Index0/Index1 directly, no transition. Over Emitter Lifetime: "
-              "switches on an external event, transitioning over transitionDuration after "
-              "triggerDelay. Over Particle Lifetime: transitions automatically over "
+        "EN": "Off: pick Index0/Index1 directly, no transition. Over Lifetime: switches on an "
+              "external event, transitioning over transitionDuration after triggerDelay. "
+              "Use Particle Lifetime (requires Over Lifetime): transitions automatically over "
               "transitionDuration, no external event needed.",
-        "ZH": "默认：直接按 Index0/Index1 取值，不做过渡。随发射器生命周期：由外部事件触发切换，"
-              "在 triggerDelay 之后用 transitionDuration 完成过渡。随粒子生命周期：自动过渡，"
-              "用 transitionDuration 完成，无需外部事件。",
+        "ZH": "全部关闭：直接按 Index0/Index1 取值，不做过渡。随生命周期过渡：由外部事件触发切换，"
+              "在 triggerDelay 之后用 transitionDuration 完成过渡。按粒子生命周期（需同时开启随生命周期过渡）："
+              "自动过渡，用 transitionDuration 完成，无需外部事件。",
     },
     ("EXTERNREFERENCE", "index0"): {
         "EN": "Common values: [0, 1, 2, 4].",
@@ -2729,10 +2453,6 @@ FIELD_ANNOTATIONS = {
     ("EXTERNREFERENCE", "triggerDelay"): {
         "EN": "Frame count to wait after the trigger event before the transition starts.",
         "ZH": "触发事件发生后，等待多少帧再开始过渡。",
-    },
-    ("EXTERNREFERENCE", "unknFlag1_6"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
     },
     ("FADEBYANGLE", "cutoffConeAngle"): {
         "EN": 'half-angle of the cone (around baseAxis) inside which the effect is fully invisible.',
@@ -2778,25 +2498,13 @@ FIELD_ANNOTATIONS = {
         "EN": "Common range: 0~1.",
         "ZH": "常见取值在 0~1 之间。",
     },
-    ("FAKEPLANE", "unknFlag1_1"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
-    },
-    ("FAKEPLANE", "unknFlag1_2"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
-    },
-    ("FAKEPLANE", "unknFlag1_3"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
-    },
     ("FAKEPLANE", "unknEnum3"): {
         "EN": "Common values: [1, 2, 4].",
         "ZH": "常见取值为 [1, 2, 4]。",
     },
-    ("GUIDE", "initialPositionJitter"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
+    ("GUIDE", "unkn1"): {
+        "EN": "Not used by the game. Usually 0.",
+        "ZH": "游戏不读取此值。通常为 0。",
     },
     ("GUIDE", "restitutionDelay"): {
         "EN": "Common range: 0~1.",
@@ -2875,42 +2583,6 @@ FIELD_ANNOTATIONS = {
         "ZH": "大部分 attribute 都有的头部字段，是类型/分类标记，非可调参数。常见取值为 "
               "[1, 2, 3, 4, 7]。",
     },
-    ("LIGHTNING", "unknEnum08_1"): {
-        "EN": "Common values: [0, 1, 2, 3, 5]."
-              " Lightning does not read it — changing it has no effect.",
-        "ZH": "常见取值为 [0, 1, 2, 3, 5]。"
-              "lightning 未读取——改动无效果。",
-    },
-    ("LIGHTNING", "unknFlag10_2"): {
-        "EN": "Common values: 0/1."
-              " Lightning does not read it — changing it has no effect.",
-        "ZH": "常见取值为 0/1。"
-              "lightning 未读取——改动无效果。",
-    },
-    ("LIGHTNING", "unkn11_0"): {
-        "EN": "Common range: 0~100."
-              " Expansion slot — no effect.",
-        "ZH": "常见取值在 0~100 之间。"
-              "预留位——无效果。",
-    },
-    ("LIGHTNING", "unknEnum12_1"): {
-        "EN": "Common values: [0, 4]."
-              " Lightning does not read it — changing it has no effect.",
-        "ZH": "常见取值为 [0, 4]。"
-              "lightning 未读取——改动无效果。",
-    },
-    ("LIGHTNING", "unknEnum14_0"): {
-        "EN": "Common values: [0, 5]."
-              " Lightning does not read it — changing it has no effect.",
-        "ZH": "常见取值为 [0, 5]。"
-              "lightning 未读取——改动无效果。",
-    },
-    ("LIGHTNING", "unknFlag14_1"): {
-        "EN": "Common values: 0/1."
-              " Lightning does not read it — changing it has no effect.",
-        "ZH": "常见取值为 0/1。"
-              "lightning 未读取——改动无效果。",
-    },
     ("LINKPARTSVISIBLE", "unknEnum0_2"): {
         "EN": "Common values: [2, 13, 15].",
         "ZH": "常见取值为 [2, 13, 15]。",
@@ -2920,8 +2592,8 @@ FIELD_ANNOTATIONS = {
         "ZH": "常见取值为 [0, 1, 2, 3, 5, 6, 7]。",
     },
     ("MESH", "BeginMod3"): {
-        "EN": "Common values: [0, 1, 2, 4, 12, 16].",
-        "ZH": "常见取值为 [0, 1, 2, 4, 12, 16]。",
+        "EN": "Five independent switches; effect unknown. Usually all off; Unknown Bit 4 is the most common one set.",
+        "ZH": "五个独立开关，作用未知。通常全部关闭；最常开启的是未知位 4。",
     },
     ("MESH", "colorRate"): {
         "EN": "Overall intensity coefficient for the colour channel (the `color` / `colorRange` pair, not the emissive one). 1 = unchanged; 53% of blocks leave it at 1.0, but values well past 100 occur. Driven by the ColorRate timeline parameter on the A1 (lifetime) axis. Among blocks that move it off 1.0, 84% also have enableIntensity2 switched on.",
@@ -2951,16 +2623,6 @@ FIELD_ANNOTATIONS = {
         "EN": "Common range: 0~100.",
         "ZH": "常见取值在 0~100 之间。",
     },
-    ("MESH", "unknFloat0"): {
-        "EN": "Effect unknown. Almost always 0 (99.6% of blocks); the few non-zero "
-              "values sit between 0 and 1.",
-        "ZH": "作用未知。几乎恒为 0（99.6% 的块），少数非零值落在 0~1 之间。",
-    },
-    ("MESH", "unknFloat1"): {
-        "EN": "Effect unknown. Almost always 0 (99.8% of blocks); the few non-zero "
-              "values are 1 or 3.",
-        "ZH": "作用未知。几乎恒为 0（99.8% 的块），少数非零值是 1 或 3。",
-    },
     ("MESH", "rotationOrder"): {
         "EN": "Order the rotation axes are applied in. ZXY is the usual choice (about 88%).",
         "ZH": "旋转各轴的应用顺序。常用 ZXY（约 88%）。",
@@ -2977,17 +2639,19 @@ FIELD_ANNOTATIONS = {
               "marker rather than a tunable parameter.",
         "ZH": "恒为 167——很可能是固定的格式/版本标记，而非可调参数。",
     },
-    ("MESH", "unknBitmask40"): {
-        "EN": "Common values: [0, 1, 2, 3, 4, 5]; overwhelmingly 2 (~92%).",
-        "ZH": "常见取值为 [0, 1, 2, 3, 4, 5]；绝大多数为 2（约 92%）。",
+    ("MESH", "baseAxis"): {
+        "EN": "Direction the mesh faces. Same AxisDirection6 enum as PLANE/VELOCITY3D "
+              "(0=left,1=up,2=front,3=right,4=down,5=back); usually 2.",
+        "ZH": "网格的朝向。与 PLANE/VELOCITY3D 同一套 AxisDirection6 枚举"
+              "（0=左,1=上,2=前,3=右,4=下,5=后），通常为 2。",
     },
     ("MESH", "unknEnum5"): {
         "EN": "Common values: [0, 2, 6, 7].",
         "ZH": "常见取值为 [0, 2, 6, 7]。",
     },
     ("MESH", "unknFixed6_1"): {
-        "EN": "Always 0 usually. Likely reserved/unused.",
-        "ZH": "恒为 0。可能是保留/未使用字段。",
+        "EN": "Unknown. Usually 0.",
+        "ZH": "作用未知。通常为 0。",
     },
     ("MESH", "unknEnum7_0"): {
         "EN": "Common values: [0, 1, 2, 3, 180, 4112].",
@@ -3041,17 +2705,19 @@ FIELD_ANNOTATIONS = {
         "EN": "Common values: [0, 1, 2, 9].",
         "ZH": "常见取值为 [0, 1, 2, 9]。",
     },
-    ("PARENTEMISSIVE", "unknEnum4"): {
-        "EN": "Common values: [0, 1, 4, 9, 13, 15].",
-        "ZH": "常见取值为 [0, 1, 4, 9, 13, 15]。",
+    ("PARENTEMISSIVE", "emitMaskFlags"): {
+        "EN": "Emit-mask related toggles (4 bits used); bit0 and bit3 have no known effect.",
+        "ZH": "发光遮罩相关的开关组合（用到 4 位）；bit0 和 bit3 没有已知作用。",
     },
-    ("PARENTEMISSIVE", "unkn8_1"): {
-        "EN": "Common range: 0~100.",
-        "ZH": "常见取值在 0~100 之间。",
+    ("PARENTEMISSIVE", "addMask0"): {
+        "EN": "May be a secondary (\"Add\") emit-mask threshold; exact purpose unknown. "
+              "Common range: 0~100.",
+        "ZH": "可能是次级（\"Add\"）发光遮罩阈值；具体作用未知。常见取值在 0~100 之间。",
     },
-    ("PARENTEMISSIVE", "unkn8_2"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
+    ("PARENTEMISSIVE", "addMask1"): {
+        "EN": "May be a secondary (\"Add\") emit-mask threshold; exact purpose unknown. "
+              "Common range: 0~1.",
+        "ZH": "可能是次级（\"Add\"）发光遮罩阈值；具体作用未知。常见取值在 0~1 之间。",
     },
     ("PARENTSNOW", "unkn4_10"): {
         "EN": "Common range: 0~1.",
@@ -3096,29 +2762,15 @@ FIELD_ANNOTATIONS = {
         "ZH": "大部分 attribute 都有的头部字段，是类型/分类标记，非可调参数。常见取值为 "
               "[0, 1, 2, 3, 4, 5, 7, 17]。",
     },
-    ("PATHCHAIN", "unkn4_0"): {
-        "EN": "Common range: 0~100.",
-        "ZH": "常见取值在 0~100 之间。",
-    },
-    ("PATHCHAIN", "unkn4_2"): {
-        "EN": "Common range: 0~100.",
-        "ZH": "常见取值在 0~100 之间。",
-    },
-    ("PATHCHAIN", "unkn4_4"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
-    },
-    ("PATHCHAIN", "unkn5_2"): {
-        "EN": "Common range: 0~100.",
-        "ZH": "常见取值在 0~100 之间。",
+    ("PATHCHAIN", "unkn4"): {
+        "EN": "Unknown; one static/random pair per axis. Common values: X 0.3~4, Y 0.5~1, "
+              "Z 0.02~0.3; random amounts are usually 0.",
+        "ZH": "作用未知；每轴一组固定值 + 随机量。常见取值：X 0.3～4、Y 0.5～1、Z 0.02～0.3；"
+              "随机量通常为 0。",
     },
     ("PATHCHAIN", "unknEnum5_7"): {
         "EN": "Common values: [2, 4].",
         "ZH": "常见取值为 [2, 4]。",
-    },
-    ("PATHCHAIN", "unknFlag6"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
     },
     ("PLANE", "correctColorNo"): {
         "EN": 'EPV colour slot id. The .epv (Effect Provider) that calls this .efx carries 7 slots; each slot stores colour / brightness style attributes under a self-assigned id. Non-zero here means: take the attribute from that slot instead of the value on this attribute. 0 = use the local value, so editing the local colour has no effect while a slot id is set.',
@@ -3139,30 +2791,6 @@ FIELD_ANNOTATIONS = {
         "EN": "Random jitter added to rotation2 each time the effect plays.",
         "ZH": "rotation2 的随机抖动范围，每次播放特效时随机浮动。",
     },
-    ("PLANE", "flowmapSpeedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("PLANE", "flowmapSpeedCoefJitter"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
-    },
-    ("PLANE", "flowmapSpeedJitter"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
-    },
-    ("PLANE", "flowmapStrengthCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("PLANE", "flowmapStrengthCoefJitter"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
-    },
-    ("PLANE", "flowmapStrengthJitter"): {
-        "EN": "Common range: 0~100.",
-        "ZH": "常见取值在 0~100 之间。",
-    },
     ("PLANE", "heightJitter"): {
         "EN": "Common range: 0~100.",
         "ZH": "常见取值在 0~100 之间。",
@@ -3171,7 +2799,7 @@ FIELD_ANNOTATIONS = {
         "EN": "Jitter paired with brightness. Exact behavior on PLANE unknown.",
         "ZH": "与亮度配对的抖动量。在 PLANE 上的具体行为未知。",
     },
-    ("PLANE", "unknBitmask5_0"): {
+    ("PLANE", "divideNum"): {
         "EN": "Common values: [0, 1, 2, 3, 4, 6].",
         "ZH": "常见取值为 [0, 1, 2, 3, 4, 6]。",
     },
@@ -3266,27 +2894,18 @@ FIELD_ANNOTATIONS = {
         "EN": "Fixed at 0.",
         "ZH": "固定为 0。",
     },
-    ("PTLIFE", "unknEnum5"): {
-        "EN": "Always exactly mirrors relationIndex's -1 sentinel (0 whenever relationIndex "
-              "is set, -1 whenever relationIndex is -1; entries, 0/8904 mismatches). "
-              "Likely the unused upper half of a 32-bit relationIndex slot rather than an "
-              "independent value.",
-        "ZH": "恒与 relationIndex 的 -1 哨兵值同步（relationIndex 有值时恒为 0，relationIndex "
-              "为 -1 时恒为 -1； 8904 例 0 个例外）。更像是 relationIndex 这个 32 位槽位"
-              "里没用到的高 16 位，而非独立取值。",
+    ("PTLIFE", "useRelation"): {
+        "EN": "Whether the Relation Play link takes effect. When Disabled, the linked Action "
+              "is not triggered.",
+        "ZH": "关联 Play 是否生效。停用时不会触发关联的 Action。",
     },
     ("PTLIFE", "unknFrame0"): {
-        "EN": "Common values: [0, 10, 30, 60, 70, 90, 240, 490] — all multiples of 10, consistent with a frame count. No clean match found against the sibling LIFE block's fadeInDuration/duration/fadeOutDuration/timeToDeath in the same entry, so it isn't simply a copy of one of those. Paired with unknFrame0Jitter below, same static/random convention as LIFE.unknFrame/unknFrameJitter; the jitter side is 0 in all 8961 known blocks so its effect is unknown.",
-        "ZH": '常见取值为 [0, 10, 30, 60, 70, 90, 240, 490]——全是 10 的倍数，符合帧数特征。跟同一 entry 内 LIFE 块的 fadeInDuration/duration/fadeOutDuration/timeToDeath 都对不上，不是这几个字段的简单复制。与下方 unknFrame0Jitter 配对，同 LIFE.unknFrame/unknFrameJitter 一样是 static/random 惯例；随机一侧在全部 8961 个已知块里恒为 0，实际效果未知。',
+        "EN": "Unknown; likely a frame count. Common values: 0, 10, 30, 60, 90. Paired with unknFrame0Jitter as a static/random pair.",
+        "ZH": "作用未知，可能是帧数。常见取值 0、10、30、60、90。与 unknFrame0Jitter 组成 static/random 一对。",
     },
     ("PTLIFE", "unknFrame1"): {
-        "EN": "Only 1 non-zero occurrence in the entries (value 20, alongside "
-              "unknFrame0=30 in the same block) — a multiple of 10 like unknFrame0, but too "
-              "rare to establish a reliable correlation. Paired with unknFrame1Jitter below, "
-              "same static/random convention; the jitter side is 0 in all 8961 known blocks.",
-        "ZH": "里非零仅 1 例（取值 20，同一块里 unknFrame0=30）——跟 unknFrame0 一样是 "
-              "10 的倍数，但情况太少建立不了可靠关联。与下方 unknFrame1Jitter 配对，同一套 "
-              "static/random 惯例；随机一侧在全部 8961 个已知块里恒为 0。",
+        "EN": "Unknown. Almost always 0. Paired with unknFrame1Jitter as a static/random pair.",
+        "ZH": "作用未知。几乎恒为 0。与 unknFrame1Jitter 组成 static/random 一对。",
     },
     ("PTTRIGGER", "unknEnum2"): {
         "EN": "Common values: [1, 2, 4, 8].",
@@ -3296,10 +2915,19 @@ FIELD_ANNOTATIONS = {
         "EN": "Common values: [-4, -3, -2, -1].",
         "ZH": "常见取值为 [-4, -3, -2, -1]。",
     },
-    ("REFRACTION", "seeThroughBlend"): {
-        "EN": "Range 0~1. Its effect is unknown; at 0 the background is still "
-              "visible through the effect.",
-        "ZH": "取值 0~1，作用未知；取 0 时仍能透过特效看到背后的画面。",
+    ("REFRACTION", "distortionType"): {
+        "EN": "How the background behind the particle is distorted along the flowmap. "
+              "Light Refraction shifts it slightly, Refraction shifts it about six times "
+              "as far, Directional Blur smears it along the flow. Needs the renderer's "
+              "flowmap enabled.",
+        "ZH": "背后画面沿流动贴图方向的畸变方式。轻度折射小幅平移，折射平移约为其 6 倍，"
+              "方向模糊沿流向拖影。需开启渲染体的流动贴图。",
+    },
+    ("REFRACTION", "alphaBlend"): {
+        "EN": "Blends the undistorted background back into the distorted one; at 1 both show "
+              "about equally. No effect on Directional Blur. Common values 0~0.5.",
+        "ZH": "把未畸变的背景按比例混回畸变结果，取 1 时两者大致各占一半。对方向模糊无效。"
+              "常见取值 0～0.5。",
     },
     ("REPEATAREA", "typeFlag"): {
         "EN": "Header field present in most attribute types, a type/category "
@@ -3312,40 +2940,24 @@ FIELD_ANNOTATIONS = {
         "ZH": "常见取值为 [1, 2, 5, 7]。",
     },
     ("RGBFIRE", "lerpAlphaToBlue"): {
-        "EN": "Blends the texture's Alpha channel into the Blue channel (the auxiliary diffuse layer that has no colour picker of its own). 0 = keep Blue as-is; 1 = fully replace it with Alpha.",
-        "ZH": "把贴图 Alpha 通道按此比例混入 Blue 通道（B 通道是没有独立调色入口的辅助弥散层）。0 = 保留原 B 通道；1 = 完全用 Alpha 顶替。",
+        "EN": "Switches which texture channels drive the smoke layer. 0 = smoke shape from Red, coverage from Alpha; 1 = both from Blue, Red and Alpha no longer matter. The fire layer (Green) always stays opaque.",
+        "ZH": "切换烟雾层取自贴图的哪个通道。0 = 烟雾形状取 R、覆盖范围取 Alpha；1 = 两者都改取 B，R 与 Alpha 不再起作用。火焰层（G）所在处始终不透明。",
     },
     ("RGBWATER", "specularColorParam_keepFrameJitter"): {
         "EN": "Common values: [0, 5, 10, 14, 30, 40, 62].",
         "ZH": "常见取值为 [0, 5, 10, 14, 30, 40, 62]。",
     },
-    ("RGBWATER", "sheetColorParam_lighting"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
-    },
     ("RGBWATER", "sheetColorParam_correctColorNo"): {
         "EN": "EPV colour slot id, same mechanism as BILLBOARD3D correctColorNo: 0 = use the local sheet colour; non-zero = take it from that slot in the calling .epv instead. Common values: [0, 1, 2, 6, 7, 8].",
         "ZH": "EPV 颜色槽位 id，跟 BILLBOARD3D 的 correctColorNo 是同一机制：0 = 用本地水膜色；非 0 = 改用调用方 .epv 对应槽位的颜色。常见取值为 [0, 1, 2, 6, 7, 8]。",
-    },
-    ("RGBWATER", "waterLerpParam_useLife"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
     },
     ("RGBWATER", "waterLerpParam_appearFrameJitter"): {
         "EN": "Common values: [0, 5].",
         "ZH": "常见取值为 [0, 5]。",
     },
-    ("RGBWATER", "waterLerpParam_lighting"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
-    },
     ("RGBWATER", "specularColorParam_vanishFrameJitter"): {
         "EN": "Common values: [0, 5, 10, 14, 20, 24, 25, 30].",
         "ZH": "常见取值为 [0, 5, 10, 14, 20, 24, 25, 30]。",
-    },
-    ("RGBWATER", "specularColorParam_lighting"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
     },
     ("RGBWATER", "specularColorParam_lifeType"): {
         "EN": "Common values: 0/1.",
@@ -3355,10 +2967,6 @@ FIELD_ANNOTATIONS = {
         "EN": "EPV colour slot id, same mechanism as BILLBOARD3D correctColorNo: 0 = use the local specular colour; non-zero = take it from that slot in the calling .epv instead. Common values: [0, 2].",
         "ZH": "EPV 颜色槽位 id，跟 BILLBOARD3D 的 correctColorNo 是同一机制：0 = 用本地高光色；非 0 = 改用调用方 .epv 对应槽位的颜色。常见取值为 [0, 2]。",
     },
-    ("RGBWATER", "sheetColorParam_useLife"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
-    },
     ("RGBWATER", "sheetColorParam_appearFrame"): {
         "EN": "Common values: [0, 5, 10, 15, 25, 40, 50, 60].",
         "ZH": "常见取值为 [0, 5, 10, 15, 25, 40, 50, 60]。",
@@ -3366,10 +2974,6 @@ FIELD_ANNOTATIONS = {
     ("RGBWATER", "sheetColorParam_appearFrameJitter"): {
         "EN": "Common values: [0, 25].",
         "ZH": "常见取值为 [0, 25]。",
-    },
-    ("RGBWATER", "specularColorParam_useLife"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
     },
     ("RGBWATER", "specularColorParam_appearFrame"): {
         "EN": "Common values: [0, 10, 16, 20, 25, 30, 60].",
@@ -3538,12 +3142,6 @@ FIELD_ANNOTATIONS = {
         "EN": "Purpose unknown.",
         "ZH": "作用未知。",
     },
-    ("RIBBON", "enableFlowmap"): {
-        "EN": "Master switch for the flowmap scroll — the flowmap speed/strength fields and "
-              "the play-once/reverse toggles only do anything while this is on.",
-        "ZH": "流动贴图的总开关——下面的流动速度／强度以及只播一次／逆向播放等开关，只有"
-              "在它开启时才起作用。",
-    },
     ("RIBBON", "base_fade_length"): {
         "EN": "How far the rear fade reaches, as a fraction of the ribbon's total length. "
               "The rear end sits at Rear Opacity and climbs back to fully opaque across this "
@@ -3563,11 +3161,11 @@ FIELD_ANNOTATIONS = {
               "仅在「启用渐隐长度」开启时生效，否则按 1 计。",
     },
     ("RIBBON", "spawnAnchorOffset"): {
-        "EN": "Where along the ribbon's length the spawn point sits, in ribbon-length units. "
-              "0 puts the front tip at the spawn point; higher values drag the whole ribbon "
-              "further behind it.",
-        "ZH": "生成点落在条带长度方向上的位置，以条带自身长度为单位。0=前端贴住生成点；"
-              "数值越大，整条带越往身后拖。",
+        "EN": "Where the spawn point sits along the ribbon. 1: the ribbon grows out of the "
+              "spawn point; 0.5: the spawn point is in the middle; 0: the whole ribbon lies on "
+              "the other side. No effect in Trail mode. Common values 1 and 0.5.",
+        "ZH": "生成点在条带上的位置。1：条带从生成点伸出；0.5：生成点在条带正中；0：整条落在"
+              "生成点另一侧。轨迹跟随模式下无效。常见值 1、0.5。",
     },
     ("RIBBON", "uvScaleWidth"): {
         "EN": "Texture scale across the width, centred on the ribbon's middle line. 2 squeezes "
@@ -3590,46 +3188,36 @@ FIELD_ANNOTATIONS = {
         "ZH": "每段覆盖的轨迹时长的缩放：值越大条带越长，越小越短。0 及负值时条带退化为从生成点直线"
               "连到粒子当前位置。",
     },
-    ("RIBBONBLADE", "NULL9"): {
-        "EN": "Common values: [0, 1, 256].",
-        "ZH": "常见取值为 [0, 1, 256]。",
-    },
     ("RIBBONBLADE", "widthDirection"): {
-        "EN": "Direction the streak's width extends toward. AxisDirection6: 0=Left, 1=Up, "
-              "2=Forward, 3=Right, 4=Down, 5=Backwards. Same enum as RIBBON.baseAxis "
-              "and VELOCITY3D.baseAxis (equivalent to the Cartesian "
-              "0=+X,1=+Y,2=+Z,3=-X,4=-Y,5=-Z mapping — in the game's default coordinate system "
-              "+X=left, +Y=up, +Z=front).",
-        "ZH": "刀光宽度延伸的朝向。AxisDirection6：0=左, 1=上, 2=前, 3=右, 4=下, 5=后。与 RIBBON."
-              "baseAxis、VELOCITY3D.baseAxis 是同一套枚举（等价于笛卡尔 "
-              "0=+X,1=+Y,2=+Z,3=-X,4=-Y,5=-Z 映射——游戏默认坐标系下 +X=左,+Y=上,+Z=前）。"
-              "",
+        "EN": "Direction the blade extends from the trail; fixed and does not turn with the "
+              "motion. 0=Left, 1=Up, 2=Front, 3=Right, 4=Down, 5=Back.",
+        "ZH": "刀身从轨迹伸出的方向，固定不随运动方向转动。0=左、1=上、2=前、3=右、4=下、"
+              "5=后。",
     },
     ("RIBBONBLADE", "length"): {
-        "EN": "Tail length, only effective when lengthMode=0 (contraction speed is then "
-              "fixed internally). Roughly proportional: higher = longer tail.",
-        "ZH": "拖尾长度，仅当 lengthMode=0 时生效（此时收缩速度固定内置）。近似成正比："
-              "值越高拖尾越长。",
+        "EN": "The trail covers the last (this value + 1) frames of movement. Only used when "
+              "Distance-Based Length is off. Right after spawning, the part before the spawn "
+              "point is not shown.",
+        "ZH": "刀光覆盖最近（此值 + 1）帧的移动轨迹，仅在关闭「按距离计算长度」时生效。刚生成时，"
+              "生成点之前的部分不显示。",
     },
-    ("RIBBONBLADE", "unknEnum05_1"): {
-        "EN": "Common values: [0, 2, 3, 4, 6, 20].",
-        "ZH": "常见取值为 [0, 2, 3, 4, 6, 20]。",
+    ("RIBBONBLADE", "interpolationCount"): {
+        "EN": "Extra points inserted along a smooth curve between every two frames of the "
+              "trail. 0 draws straight segments, so fast swings look polygonal; higher values "
+              "round them off. Common values are 2–4, 20 for very smooth trails.",
+        "ZH": "在拖尾每两帧之间沿平滑曲线补的点数。0 时为逐帧直线段，快速挥动会呈多边形；数值越大越圆滑。"
+              "常见取值为 2～4，要求极平滑时用 20。",
     },
     ("RIBBONBLADE", "unknFlag07_0"): {
         "EN": "Common values: 0/1.",
         "ZH": "常见取值为 0/1。",
     },
     ("RIBBONBLADE", "lengthMode"): {
-        "EN": "Off: tail length is driven by the length field (fixed internal contraction "
-              "speed). On: driven by maxLengthLimit + contractionSpeed together "
-              "(contractionSpeed=0 means no active contraction unless maxLengthLimit is hit).",
-        "ZH": "关：拖尾长度由 length 字段决定（收缩速度固定内置）。开：由 "
-              "maxLengthLimit + contractionSpeed 共同决定（contractionSpeed=0 时不主动收缩，"
-              "除非到达 maxLengthLimit 上限）。",
-    },
-    ("RIBBONBLADE", "unknFlag08"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
+        "EN": "On: the trail grows with the distance moved, limited by Max Length Limit and shrunk "
+              "by Contraction Speed; Trail Frames is ignored. Off: the trail keeps the last "
+              "Trail Frames of movement.",
+        "ZH": "开启：刀光随移动距离变长，受最大长度限制并按回缩速度缩短，拖尾帧数不生效。"
+              "关闭：刀光保留最近拖尾帧数的轨迹。",
     },
     ("RIBBONBLADE", "typeFlag"): {
         "EN": "Header field present in most attribute types, a type/category "
@@ -3645,71 +3233,37 @@ FIELD_ANNOTATIONS = {
         "EN": "Common values: 0/1.",
         "ZH": "常见取值为 0/1。",
     },
-    ("RIBBONBLADE", "flowmapSpeed"): {
-        "EN": "Flowmap speed. Common range: 0~1. Part of the flowmap quartet "
-              "(speed/acceleration/strength/strengthAcceleration).",
-        "ZH": "流光贴图速度。常见取值在 0~1 之间。属于 flowmap 四件套"
-              "（速度/加速度/强度/强度加速度）之一。",
-    },
-    ("RIBBONBLADE", "flowmapSpeedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("RIBBONBLADE", "flowmapStrength"): {
-        "EN": "Flowmap strength. Common range: 0~100.",
-        "ZH": "流光贴图强度。常见取值在 0~100 之间。",
-    },
-    ("RIBBONBLADE", "flowmapStrengthCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("RIBBONBLADE", "flowmapSpeedJitter"): {
-        "EN": "Random variation of flowmap speed.",
-        "ZH": "流光贴图速度的随机偏差。",
-    },
-    ("RIBBONBLADE", "flowmapSpeedCoefJitter"): {
-        "EN": "Random variation of the flowmap speed multiplier.",
-        "ZH": "流光贴图速度倍率的随机偏差。",
-    },
-    ("RIBBONBLADE", "flowmapStrengthJitter"): {
-        "EN": "Random variation of flowmap strength.",
-        "ZH": "流光贴图强度的随机偏差。",
-    },
-    ("RIBBONBLADE", "flowmapStrengthCoefJitter"): {
-        "EN": "Random variation of the flowmap strength multiplier.",
-        "ZH": "流光贴图强度倍率的随机偏差。",
-    },
     ("RIBBONBLADE", "uvRepetition"): {
         "EN": "Common range: 0~100.",
         "ZH": "常见取值在 0~100 之间。",
     },
     ("ROTATEANIM", "billboardRotationCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
+        "EN": "The speed is multiplied by this every frame. 1 = constant speed, above 1 speeds up, below 1 slows down; 0 counts as 1.",
+        "ZH": "速度每帧乘一次此值。1 为匀速，大于 1 逐渐加快，小于 1 逐渐减慢；0 按 1 计。",
     },
     ("ROTATEANIM", "billboardRotationCoefJitter"): {
         "EN": "Random component of billboardRotationAccel.",
         "ZH": "billboardRotationAccel 的随机分量。",
     },
     ("ROTATEANIM", "spinSpeedCoefX"): {
-        "EN": "X-axis spin acceleration, fixed value. Usually 0.9~1.0.",
-        "ZH": "X 轴自旋加速度的固定值，通常为 0.9~1.0。",
+        "EN": "The speed is multiplied by this every frame. 1 = constant speed, above 1 speeds up, below 1 slows down; 0 counts as 1.",
+        "ZH": "速度每帧乘一次此值。1 为匀速，大于 1 逐渐加快，小于 1 逐渐减慢；0 按 1 计。",
     },
     ("ROTATEANIM", "spinSpeedCoefXJitter"): {
         "EN": "Random component of spinAccelerationX. Mostly 0; occasionally a clean small decimal.",
         "ZH": "spinAccelerationX 的随机分量。多为 0；偶尔是干净的小数。",
     },
     ("ROTATEANIM", "spinSpeedCoefY"): {
-        "EN": "Y-axis counterpart of spinAccelerationX (static value).",
-        "ZH": "spinAccelerationX 的 Y 轴对应（static 值）。",
+        "EN": "The speed is multiplied by this every frame. 1 = constant speed, above 1 speeds up, below 1 slows down; 0 counts as 1.",
+        "ZH": "速度每帧乘一次此值。1 为匀速，大于 1 逐渐加快，小于 1 逐渐减慢；0 按 1 计。",
     },
     ("ROTATEANIM", "spinSpeedCoefYJitter"): {
         "EN": "Random component of spinAccelerationY.",
         "ZH": "spinAccelerationY 的随机分量。",
     },
     ("ROTATEANIM", "spinSpeedCoefZ"): {
-        "EN": "Z-axis counterpart of spinAccelerationX (static value).",
-        "ZH": "spinAccelerationX 的 Z 轴对应（static 值）。",
+        "EN": "The speed is multiplied by this every frame. 1 = constant speed, above 1 speeds up, below 1 slows down; 0 counts as 1.",
+        "ZH": "速度每帧乘一次此值。1 为匀速，大于 1 逐渐加快，小于 1 逐渐减慢；0 按 1 计。",
     },
     ("ROTATEANIM", "spinSpeedCoefZJitter"): {
         "EN": "Random component of spinAccelerationZ.",
@@ -3725,31 +3279,27 @@ FIELD_ANNOTATIONS = {
         "ZH": "rotateDelayStart 的随机分量；通常为 0；其余常见取值为 "
               "[1, 2, 5, 10, 15, 20, 30, 60, 128]。",
     },
-    ("SCALEANIM", "initialScaleAccelJitter"): {
+    ("SCALEANIM", "sizeScalarAddCoefJitter"): {
         "EN": "Common range: 0~1.",
         "ZH": "常见取值在 0~1 之间。",
     },
-    ("SCALEANIM", "scaleAccelXJitter"): {
+    ("SCALEANIM", "sizeXAddCoefJitter"): {
         "EN": "Common range: 0~1.",
         "ZH": "常见取值在 0~1 之间。",
     },
-    ("SCALEANIM", "scaleAccelYJitter"): {
+    ("SCALEANIM", "sizeYAddCoefJitter"): {
         "EN": "Common range: 0~1.",
         "ZH": "常见取值在 0~1 之间。",
     },
-    ("SCALEANIM", "scaleAccelZ"): {
+    ("SCALEANIM", "sizeXAddJitter"): {
+        "EN": "Common range: 0~1.",
+        "ZH": "常见取值在 0~1 之间。",
+    },
+    ("SCALEANIM", "sizeYAddJitter"): {
         "EN": "Common range: 0~100.",
         "ZH": "常见取值在 0~100 之间。",
     },
-    ("SCALEANIM", "scaleSpeedXJitter"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
-    },
-    ("SCALEANIM", "scaleSpeedYJitter"): {
-        "EN": "Common range: 0~100.",
-        "ZH": "常见取值在 0~100 之间。",
-    },
-    ("SCALEANIM", "scaleSpeedZJitter"): {
+    ("SCALEANIM", "sizeZAddJitter"): {
         "EN": "Common range: 0~1.",
         "ZH": "常见取值在 0~1 之间。",
     },
@@ -3768,86 +3318,119 @@ FIELD_ANNOTATIONS = {
         "ZH": "大部分 attribute 都有的头部字段，是类型/分类标记，非可调参数。常见取值为 "
               "[1, 2, 3, 4, 5, 6, 7, 10, 11, 12]。",
     },
-    ("SHADERSETTINGS", "unknEnum1"): {
-        "EN": "Fixed at 104. Purpose unknown.",
-        "ZH": "固定为 104。具体作用未知。",
+    ("SHADERSETTINGS", "section_length"): {
+        "EN": "Fixed at 104 — do not modify",
+        "ZH": "固定为 104，请勿修改。",
     },
-    ("SHADERSETTINGS", "unknFlag2"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
+    ("SHADERSETTINGS", "versionRelated"): {
+        "EN": "Separates effects made before and after the game's release: files for "
+              "effects added later have 1 throughout.",
+        "ZH": "区分本体发售前后，后来新增的特效整文件此值全取1。",
     },
-    ("SHADERSETTINGS", "unknBitmask3_0"): {
-        "EN": "Common values: [0, 1, 2, 3]; most commonly 0 or 1.",
-        "ZH": "常见取值为 [0, 1, 2, 3]；最常见为 0 或 1。",
+    ("SHADERSETTINGS", "particleLighting"): {
+        "EN": "How scene light and shadow affect the particle. Unlit: ignores lighting. "
+              "Per Particle: the whole particle brightens or darkens together, starting about "
+              "0.2 s after the change and easing over about 1 s. Per Pixel: updates instantly, "
+              "and a shadow edge can cross the particle. Fire, glow and sparks usually use "
+              "Unlit; smoke and water usually use Per Particle.",
+        "ZH": "场景光照与阴影如何作用于粒子。不受光：忽略光照。逐粒子：整个粒子一起明暗变化，"
+              "变化后约 0.2 秒开始、约 1 秒过渡完。逐像素：即时生效，阴影边缘可以落在粒子中间。"
+              "火、光、火花通常不受光，烟和水通常逐粒子。",
     },
-    ("SHADERSETTINGS", "unkn4_0"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
+    ("SHADERSETTINGS", "reflectance"): {
+        "EN": "Scales how much direct light the particle reflects. 0 leaves it almost unlit in "
+              "sunlight; ambient light is unaffected. Default 1.",
+        "ZH": "粒子反射直射光的比例。为 0 时在阳光下几乎不亮，环境光不受影响。默认 1。",
     },
-    ("SHADERSETTINGS", "unkn4_1"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
+    ("SHADERSETTINGS", "transmittance"): {
+        "EN": "How much light passes through the particle; lower values make lit particles slightly "
+              "darker. Common values: Static 1, or Static 0.1 with Random 0.9.",
+        "ZH": "光线透过粒子的程度，越小受光时越暗。常见取值：固定 1，或固定 0.1、随机 0.9。",
     },
-    ("SHADERSETTINGS", "unkn4_2"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
+    ("SHADERSETTINGS", "transmittanceJitter"): {
+        "EN": "Random amount added to Transmittance per particle. Static plus Random is usually no more "
+              "than 1.",
+        "ZH": "每个粒子在透光率上叠加的随机量。固定与随机之和通常不超过 1。",
     },
-    ("SHADERSETTINGS", "unkn4_3"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
+    ("SHADERSETTINGS", "envLightFactor"): {
+        "EN": "Strength of ambient (sky) light on the particle. 0 turns it black in shade while sunlit "
+              "areas stay normal. Default 1.",
+        "ZH": "环境光（天空光）的强度。为 0 时阴影中全黑，阳光下正常。默认 1。",
     },
-    ("SHADERSETTINGS", "unkn4_4"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
+    ("SHADERSETTINGS", "envSaturation"): {
+        "EN": "Colour saturation of the ambient light. 0 removes its tint, such as the blue of "
+              "skylight, without changing brightness. Default 1.",
+        "ZH": "环境光的色彩饱和度。为 0 时去掉环境光的色调（如天空光的蓝色），亮度不变。默认 1。",
     },
-    ("SHADERSETTINGS", "unkn4_5"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
+    ("SHADERSETTINGS", "lightFactor"): {
+        "EN": "Strength of direct light such as sunlight. 0 keeps the particle unlit even in sunlight. "
+              "Default 1.",
+        "ZH": "直射光（如阳光）的强度。为 0 时即使在阳光下也不亮。默认 1。",
     },
-    ("SHADERSETTINGS", "unkn4_6"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
+    ("SHADERSETTINGS", "shadowFactor"): {
+        "EN": "How much shadows darken the particle. 0 ignores shadows, so it stays fully lit in shade. "
+              "Default 1.",
+        "ZH": "阴影使粒子变暗的程度。为 0 时忽略阴影，在阴影中也保持全亮。默认 1。",
     },
     ("SHADERSETTINGS", "unkn4_7"): {
         "EN": "Common values: [0, 15, 80, 100, 200, 250, 300, 500, 1000, 1200].",
         "ZH": "常见取值为 [0, 15, 80, 100, 200, 250, 300, 500, 1000, 1200]。",
     },
     ("SHADERSETTINGS", "presetId"): {
-        "EN": 'References a row in the EffectSettingPresets resource table (Default/Smoke/Water/Hahen/Dirt/test05/Aura/Hit_test), which bundles ShadowFactor/LightFactor/Reflectance/EnvLightFactor/EnvSaturation into one preset. Type a preset name (or pick one from the dropdown) to use it; leave empty for none.',
-        "ZH": '引用 EffectSettingPresets 资源表里的一行（Default/Smoke/Water/Hahen/Dirt/test05/Aura/Hit_test），把 ShadowFactor/LightFactor/Reflectance/EnvLightFactor/EnvSaturation 打包成一套预设。填入预设名字（或从下拉里选一个）即可使用，留空表示不选任何预设。',
+        "EN": "Lighting preset that bundles Reflectance, Light Factor, Shadow Factor, Env Light "
+              "Factor and Env Saturation. Known presets: Default, Smoke, test02 (often water), "
+              "test03 (debris), test04 (dirt), test05 (snow and ice), test06 (aura), Hit_test "
+              "(blood). Pick one from the dropdown or type its name; leave empty for none.",
+        "ZH": "打包反射率、直射光系数、阴影系数、环境光系数和环境光饱和度的光照预设。已知预设："
+              "Default、Smoke、test02（常用于水）、test03（碎片）、test04（泥土）、test05（雪和冰）、"
+              "test06（气场）、Hit_test（血）。可从下拉选择或输入名字，留空表示不使用预设。",
     },
-    ("SHADERSETTINGS", "unkn4_9"): {
-        "EN": "Usually 0; other common values: [-1000, -500, -200, -100, -50, 20, 50, 100, 200].",
-        "ZH": "通常为 0；其余常见取值为 [-1000, -500, -200, -100, -50, 20, 50, 100, 200]。",
-    },
-    ("SHADERSETTINGS", "unkn4_10"): {
-        "EN": "Usually 0; other common values: [20, 25, 50, 80, 100, 150, 200, 300, 1000].",
-        "ZH": "通常为 0；其余常见取值为 [20, 25, 50, 80, 100, 150, 200, 300, 1000]。",
-    },
-    ("SHADERSETTINGS", "unkn4_11"): {
-        "EN": "Usually 0; other common values: [-200, -100, -50, -20, 50, 80, 100, 150, 200].",
-        "ZH": "通常为 0；其余常见取值为 [-200, -100, -50, -20, 50, 80, 100, 150, 200]。",
+    ("SHADERSETTINGS", "lightSamplingOffset"): {
+        "EN": "Moves the point where lighting is sampled, in cm; Y is up. Raising it lets low particles "
+              "such as ground smoke pick up light from above. Rotates with the emitter unless Light "
+              "Sampling Rotate Fix is on. Usually 0.",
+        "ZH": "光照取样点的偏移，单位 cm，Y 向上。抬高后贴地的烟等低处粒子能取到上方的光照。未开启「取样偏"
+              "移不随旋转」时随发射器旋转。通常为 0。",
     },
     ("SHADERSETTINGS", "unknFixed4_12"): {
         "EN": "Fixed at 0.0. Purpose unknown.",
         "ZH": "固定为 0.0。具体作用未知。",
     },
-    ("SHADERSETTINGS", "unkn4_13"): {
-        "EN": "Usually 0; other common values: [15, 17, 20, 25, 50, 100, 150, 200, 300].",
-        "ZH": "通常为 0；其余常见取值为 [15, 17, 20, 25, 50, 100, 150, 200, 300]。",
+    ("SHADERSETTINGS", "lightSamplingDistance"): {
+        "EN": "Purpose unknown. Usually 0; often set to the same value as Light Sampling Offset Y (50, "
+              "100, 150).",
+        "ZH": "作用未知。通常为 0；常与光照取样偏移 Y 取相同的值（50、100、150）。",
     },
-    ("SHADERSETTINGS", "unknBitmask4_14"): {
-        "EN": "Common values: [0, 1, 2, 3]; almost always 0.",
-        "ZH": "常见取值为 [0, 1, 2, 3]；绝大多数为 0。",
+    ("SHADERSETTINGS", "drawTarget"): {
+        "EN": "Where a 2D screen overlay layer is drawn. Screen: shown directly. Overlay "
+              "buffers: not shown by themselves; used by other screen effects, such as "
+              "raindrops distorting the view. Usually Screen.",
+        "ZH": "2D 屏幕叠加层绘制到哪里。屏幕：直接显示。叠加层缓冲：本身不显示，供其他屏幕效果"
+              "使用，例如雨滴扭曲画面。通常为屏幕。",
     },
-    ("SHADERSETTINGS", "unkn4_15"): {
-        "EN": "Usually 0; other common values are large round numbers: "
-              "[1, 100, 500, 1000, 2500, 5000, 8000, 10000, -10000].",
-        "ZH": "通常为 0；其余常见取值为较大的整数：[1, 100, 500, 1000, 2500, 5000, 8000, 10000, -10000]。",
+    ("SHADERSETTINGS", "drawPriority"): {
+        "EN": "Front-to-back order against other particles where they overlap. The higher "
+              "value is drawn on top only when the two differ by more than 4096; otherwise "
+              "the later Entry is on top. Usually 0.",
+        "ZH": "与其他粒子重叠时的前后顺序。两者相差超过 4096 时数值大的在上面，否则按 Entry "
+              "顺序，靠后的在上面。通常为 0。",
     },
-    ("SHADERSETTINGS", "unknEnum5_0"): {
-        "EN": "Common values: [0, 1, 65536, 16777216].",
-        "ZH": "常见取值为 [0, 1, 65536, 16777216]。",
+    ("SHADERSETTINGS", "lightSamplingRotateFix"): {
+        "EN": "When on, the light sampling offset ignores the emitter's rotation and keeps its world "
+              "direction. When off, it rotates with the emitter.",
+        "ZH": "开启后光照取样偏移不随发射器旋转，保持世界方向；关闭时随发射器旋转。",
+    },
+    ("SHADERSETTINGS", "unknFixed5_0_1"): {
+        "EN": "Fixed at 0. Purpose unknown.",
+        "ZH": "固定为 0。具体作用未知。",
+    },
+    ("SHADERSETTINGS", "unknFlag5_0_2"): {
+        "EN": "Purpose unknown. Usually off.",
+        "ZH": "作用未知。通常关闭。",
+    },
+    ("SHADERSETTINGS", "unknFlag5_0_3"): {
+        "EN": "Purpose unknown. Usually off.",
+        "ZH": "作用未知。通常关闭。",
     },
     ("SHADERSETTINGS", "unknBitmask5_1"): {
         "EN": "Common values: [0, 1, 2, 3, 4, 5, 7, 8, 9]; most commonly 0 or 1.",
@@ -3860,30 +3443,27 @@ FIELD_ANNOTATIONS = {
         "ZH": "大部分 attribute 都有的头部字段，是类型/分类标记，非可调参数。常见取值为 "
               "[2, 3, 4, 5, 6, 7, 8, 9, 10]；绝大多数为 2。",
     },
-    ("SPAWN", "spawnWaitFrame"): {
-        "EN": "Extra delay applied independently to each individual particle after its "
-              "burst fires, staggering when particles from the same burst actually "
-              "become visible. Independent of all emitter-level timing (intervalFrame, "
-              "loopNum, altBurstInterval, emitterDelayFrame).",
-        "ZH": "每个粒子个体独立叠加的额外生成延迟，让同一批次里的粒子实际出现的时间彼此"
-              "错开。跟所有 emitter 层面的节奏（intervalFrame、loopNum、"
-              "altBurstInterval、emitterDelayFrame）无关。",
+    ("SPAWN", "particleDelayFrame"): {
+        "EN": "Delay before each particle appears after its burst fires, rolled per particle. "
+              "Use with its random range to stagger particles from the same burst.",
+        "ZH": "每个粒子在所属批次发出后，再等多少帧才出现，逐粒子独立抽取。配合随机量"
+              "可以让同一批的粒子错开出现。",
     },
-    ("SPAWN", "spawnWaitFrameJitter"): {
-        "EN": "Random jitter added to spawnWaitFrame, rolled independently per particle.",
-        "ZH": "叠加到 spawnWaitFrame 上的随机抖动，每个粒子独立抽取。",
+    ("SPAWN", "particleDelayFrameJitter"): {
+        "EN": "Random range added to Particle Delay Frame, rolled per particle.",
+        "ZH": "叠加到粒子延迟上的随机量，每个粒子独立抽取。",
     },
     ("SPAWN", "maxParticles"): {
-        "EN": 'Soft cap on particles allowed alive at once for this spawner (concurrent count = burst rate × particle lifespan, i.e. duration+fadeOutDuration). Not a lifetime total — bursts are throttled once this cap would be exceeded, and resume in full once earlier particles die off.',
+        "EN": 'Soft cap on particles allowed alive at once for this spawner (concurrent count = burst rate × particle lifespan, i.e. Keep + Vanish). Not a lifetime total — bursts are throttled once this cap would be exceeded, and resume in full once earlier particles die off.',
         "ZH": '该发射器同时存活粒子数的软上限。不是终身生成总量——超出上限时本批会被削减，等早前粒子死亡腾出空间后又能满额生成。',
     },
     ("SPAWN", "spawnFlags"): {
-        "EN": 'Packed flags edited via the popup: UseSpawnFrame / RingBufferMode / RayCastHitOnly / RayCastDependency / InitializeFull / InterporatePos (all default off). The exact effect of InitializeFull / InterporatePos is unknown.',
-        "ZH": '打包标志，用弹窗编辑：UseSpawnFrame / RingBufferMode / RayCastHitOnly / RayCastDependency / InitializeFull / InterporatePos（均默认关闭）。InitializeFull / InterporatePos 的具体作用未知。',
+        "EN": 'Packed flags edited via the popup: UseSpawnFrame / RingBufferMode / RayCastHitOnly / RayCastDependency / InitializeFull / Interpolate (all default off). The exact effect of InitializeFull / Interpolate is unknown.',
+        "ZH": '打包标志，用弹窗编辑：UseSpawnFrame / RingBufferMode / RayCastHitOnly / RayCastDependency / InitializeFull / Interpolate（均默认关闭）。InitializeFull / Interpolate 的具体作用未知。',
     },
     ("SPAWN", "spawnFrame"): {
-        "EN": 'Untested. Correlates strongly with the UseSpawnFrame bit in spawnFlags (93% of blocks with that bit set have this field non-zero), so it is likely the parameter that flag gates. Values look like clean frame counts.',
-        "ZH": '未测试。与 spawnFlags 里的 UseSpawnFrame 位强相关（该位置位的块里 93% 本字段非零），大概率是那个开关对应的参数。取值像干净的帧数刻度。',
+        "EN": "The emitter only spawns particles during its first N frames. Only applies when UseSpawnFrame is on in spawnFlags.",
+        "ZH": "发射器只在开始后的前 N 帧内生成粒子。仅在 spawnFlags 的 UseSpawnFrame 开启时生效。",
     },
     ("SPAWNBYANGLE", "unknEnum3"): {
         "EN": "Common values: [1, 4].",
@@ -3904,10 +3484,6 @@ FIELD_ANNOTATIONS = {
     ("STRAINRIBBON", "breakpointLocationJitter"): {
         "EN": "Common range: 0~1.",
         "ZH": "常见取值在 0~1 之间。",
-    },
-    ("STRAINRIBBON", "enableFlowmap"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
     },
     ("STRAINRIBBON", "gravityMultiplierJitter"): {
         "EN": "Common range: 0~100.",
@@ -3933,37 +3509,21 @@ FIELD_ANNOTATIONS = {
         "EN": "Common range: 0~100.",
         "ZH": "常见取值在 0~100 之间。",
     },
-    ("STRAINRIBBON", "unknEnum06_08_00"): {
-        "EN": "Common values: [0, 256].",
-        "ZH": "常见取值为 [0, 256]。",
+    ("STRAINRIBBON", "unknBool06_08_0"): {
+        "EN": "Unknown. Usually 0.",
+        "ZH": "作用未知。通常为 0。",
     },
-    ("STRAINRIBBON", "unknEnum06_08_01"): {
-        "EN": "Common values: [0, 1, 257].",
-        "ZH": "常见取值为 [0, 1, 257]。",
+    ("STRAINRIBBON", "unknBool06_08_1"): {
+        "EN": "Unknown. Almost always 0.",
+        "ZH": "作用未知。几乎恒为 0。",
     },
-    ("STRAINRIBBON", "flowmapSpeedJitter"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
+    ("STRAINRIBBON", "unknBool06_08_2"): {
+        "EN": "Unknown. About 64% use 1.",
+        "ZH": "作用未知。约 64% 取 1。",
     },
-    ("STRAINRIBBON", "flowmapSpeedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("STRAINRIBBON", "flowmapStrength"): {
-        "EN": "Common range: 0~100.",
-        "ZH": "常见取值在 0~100 之间。",
-    },
-    ("STRAINRIBBON", "flowmapStrengthJitter"): {
-        "EN": "Common values: 0/1.",
-        "ZH": "常见取值为 0/1。",
-    },
-    ("STRAINRIBBON", "flowmapStrengthCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("STRAINRIBBON", "flowmapStrengthCoefJitter"): {
-        "EN": "Common range: 0~1.",
-        "ZH": "常见取值在 0~1 之间。",
+    ("STRAINRIBBON", "unknBool06_08_3"): {
+        "EN": "Unknown. About 10% use 1.",
+        "ZH": "作用未知。约 10% 取 1。",
     },
     ("STRAINRIBBON", "unkn09_3"): {
         "EN": "Common range: 0~100.",
@@ -4005,29 +3565,13 @@ FIELD_ANNOTATIONS = {
         "EN": "Common values: 0/1.",
         "ZH": "常见取值为 0/1。",
     },
-    ("UVCONTROL", "flowmapSpeedJitter"): {
-        "EN": "Random variation of flowmap speed. Part of the flowmap octet. Common range: 0~1.",
-        "ZH": "流光贴图速度的随机偏差。属于 flowmap 八件套之一。常见取值在 0~1 之间。",
-    },
-    ("UVCONTROL", "flowmapSpeedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("UVCONTROL", "flowmapStrengthJitter"): {
-        "EN": "Random variation of flowmap strength. Part of the flowmap octet. Common range: 0~100.",
-        "ZH": "流光贴图强度的随机偏差。属于 flowmap 八件套之一。常见取值在 0~100 之间。",
-    },
-    ("UVCONTROL", "enableFlowmap"): {
-        "EN": "Master switch for the flowmap scroll. Common values: 0/1.",
-        "ZH": "流动贴图的总开关。常见取值为 0/1。",
-    },
     ("UVCONTROL", "uv2_enable"): {
         "EN": "Enables the second UV channel. A mod3 mesh may carry two UV sets; this switches on the uv2 group's own offset/scale/speed controls. (Not vertex-animation related.)",
         "ZH": '启用第二套 UV。mod3 网格允许同时存在两套 UV，打开后下面的 uv2 组（偏移/缩放/速度）才生效。（与顶点动画无关。）',
     },
     ("UVSEQUENCE", "playSpeedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
+        "EN": "The speed is multiplied by this every frame. 1 = constant speed, above 1 speeds up, below 1 slows down; 0 counts as 1.",
+        "ZH": "速度每帧乘一次此值。1 为匀速，大于 1 逐渐加快，小于 1 逐渐减慢；0 按 1 计。",
     },
     ("UVSEQUENCE", "playSpeedCoefJitter"): {
         "EN": "Common range: 0~1.",
@@ -4097,8 +3641,8 @@ FIELD_ANNOTATIONS = {
         "ZH": "常见取值为 [0, 1, 3, 4, 5, 10, 20]。",
     },
     ("VELOCITY2D", "speedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
+        "EN": "The speed is multiplied by this every frame. 1 = constant speed, above 1 speeds up, below 1 slows down; 0 counts as 1.",
+        "ZH": "速度每帧乘一次此值。1 为匀速，大于 1 逐渐加快，小于 1 逐渐减慢；0 按 1 计。",
     },
     ("VELOCITY2D", "speedCoefJitter"): {
         "EN": "Common range: 0~1.",
@@ -4142,34 +3686,6 @@ FIELD_ANNOTATIONS = {
         "ZH": 'EPV 颜色槽位 id。调用本 .efx 的 .epv（Effect Provider）里带 7 个槽位，每个槽位按自定义 id 存着颜色/亮度一类属性。这里写非 0 就表示：改用对应 id 槽位里的属性，顶掉本属性上的值。0 = 用本地值——所以只要槽位 id 非 0，在这里改颜色是不生效的。',
     },
     # Flowmap 与法线贴图是不同输入，tooltip 只说明该区别。
-    ("BILLBOARD2D", "flowmapPath"): {
-        "EN": "Flowmap texture path. This is the flow/distortion map, not the visible artwork — every UVS-system body pairs it with flowmapSpeed / flowmapStrength. What you actually see comes from UVSEQUENCE's own path. (These files are named *_F_NM.tex even though they are not normal maps.)",
-        "ZH": '流动贴图（flowmap）路径。这是流动/扰动图，不是看得见的画面 —— UVS 系每个渲染主体都配着 flowmapSpeed / flowmapStrength 一起用。真正显色的图来自 UVSEQUENCE 自己的 path。（这类文件名以 *_F_NM.tex 结尾，但它不是法线贴图。）',
-    },
-    ("BILLBOARD3D", "flowmapPath"): {
-        "EN": "Flowmap texture path. This is the flow/distortion map, not the visible artwork — every UVS-system body pairs it with flowmapSpeed / flowmapStrength. What you actually see comes from UVSEQUENCE's own path. (These files are named *_F_NM.tex even though they are not normal maps.)",
-        "ZH": '流动贴图（flowmap）路径。这是流动/扰动图，不是看得见的画面 —— UVS 系每个渲染主体都配着 flowmapSpeed / flowmapStrength 一起用。真正显色的图来自 UVSEQUENCE 自己的 path。（这类文件名以 *_F_NM.tex 结尾，但它不是法线贴图。）',
-    },
-    ("LIGHTNING", "flowmapPath"): {
-        "EN": "Flowmap texture path. This is the flow/distortion map, not the visible artwork — every UVS-system body pairs it with flowmapSpeed / flowmapStrength. What you actually see comes from UVSEQUENCE's own path. (These files are named *_F_NM.tex even though they are not normal maps.)",
-        "ZH": '流动贴图（flowmap）路径。这是流动/扰动图，不是看得见的画面 —— UVS 系每个渲染主体都配着 flowmapSpeed / flowmapStrength 一起用。真正显色的图来自 UVSEQUENCE 自己的 path。（这类文件名以 *_F_NM.tex 结尾，但它不是法线贴图。）',
-    },
-    ("PLANE", "flowmapPath"): {
-        "EN": "Flowmap texture path. This is the flow/distortion map, not the visible artwork — every UVS-system body pairs it with flowmapSpeed / flowmapStrength. What you actually see comes from UVSEQUENCE's own path. (These files are named *_F_NM.tex even though they are not normal maps.)",
-        "ZH": '流动贴图（flowmap）路径。这是流动/扰动图，不是看得见的画面 —— UVS 系每个渲染主体都配着 flowmapSpeed / flowmapStrength 一起用。真正显色的图来自 UVSEQUENCE 自己的 path。（这类文件名以 *_F_NM.tex 结尾，但它不是法线贴图。）',
-    },
-    ("RIBBONBLADE", "flowmapPath"): {
-        "EN": "Flowmap texture path. This is the flow/distortion map, not the visible artwork — every UVS-system body pairs it with flowmapSpeed / flowmapStrength. What you actually see comes from UVSEQUENCE's own path. (These files are named *_F_NM.tex even though they are not normal maps.)",
-        "ZH": '流动贴图（flowmap）路径。这是流动/扰动图，不是看得见的画面 —— UVS 系每个渲染主体都配着 flowmapSpeed / flowmapStrength 一起用。真正显色的图来自 UVSEQUENCE 自己的 path。（这类文件名以 *_F_NM.tex 结尾，但它不是法线贴图。）',
-    },
-    ("STRAINRIBBON", "flowmapPath"): {
-        "EN": "Flowmap texture path. This is the flow/distortion map, not the visible artwork — every UVS-system body pairs it with flowmapSpeed / flowmapStrength. What you actually see comes from UVSEQUENCE's own path. (These files are named *_F_NM.tex even though they are not normal maps.)",
-        "ZH": '流动贴图（flowmap）路径。这是流动/扰动图，不是看得见的画面 —— UVS 系每个渲染主体都配着 flowmapSpeed / flowmapStrength 一起用。真正显色的图来自 UVSEQUENCE 自己的 path。（这类文件名以 *_F_NM.tex 结尾，但它不是法线贴图。）',
-    },
-    ("RIBBON", "flowmapPath"): {
-        "EN": "Flowmap texture path. This is the flow/distortion map, not the visible artwork — every UVS-system body pairs it with flowmapSpeed / flowmapStrength. What you actually see comes from UVSEQUENCE's own path. (These files are named *_F_NM.tex even though they are not normal maps.)",
-        "ZH": '流动贴图（flowmap）路径。这是流动/扰动图，不是看得见的画面 —— UVS 系每个渲染主体都配着 flowmapSpeed / flowmapStrength 一起用。真正显色的图来自 UVSEQUENCE 自己的 path。（这类文件名以 *_F_NM.tex 结尾，但它不是法线贴图。）',
-    },
     ("RGBWATER", "colorRate"): {
         "EN": "Overall colour rate, driven by the ColorRate timeline parameter — animating it only works on the A0 (emitter) axis.",
         "ZH": '整体颜色比率。对应 ColorRate 时间线参数，动画只在 A0（发射轴）上生效。',
@@ -4238,34 +3754,81 @@ FIELD_ANNOTATIONS = {
         "EN": "Path to the .mod3 whose surface is used as the emitter shape — particles spawn on this mesh rather than on a primitive.",
         "ZH": '用作发射器形状的 .mod3 路径 —— 粒子从这个网格表面上生成，而不是从基本体上。',
     },
-    ("BILLBOARD2D", "flowmapSpeedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("BILLBOARD2D", "flowmapStrengthCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("LIGHTNING", "flowmapSpeedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("LIGHTNING", "flowmapStrengthCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("RIBBON", "flowmapSpeedCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
-    ("RIBBON", "flowmapStrengthCoef"): {
-        "EN": 'Per-frame speed multiplier: the corresponding speed is multiplied by this every frame, so 1 = constant speed, >1 accelerates, <1 decelerates. The usual value is 1.0.',
-        "ZH": '逐帧速度倍率：对应的速度每帧乘一次这个值，所以 1 = 匀速，>1 越来越快，<1 越来越慢。常用值为 1.0。',
-    },
     ("UVSEQUENCE", "patternNo"): {
         "EN": 'Starting frame of the sprite sheet (0 = top-left). Pair it with the Jitter field to randomise the start: an 8x8 sheet has 64 cells, so Jitter=63 picks any cell at spawn.',
         "ZH": '序列帧的起始帧（0 = 左上第一格）。配旁边的 Jitter 可让每个粒子随机起手：8×8 的图共 64 格，Jitter 给 63 就是全随机抽一格。',
     },
+}
+
+# ─── 流动贴图组（BILLBOARD3D / PLANE / BILLBOARD2D / RIBBON / STRAINRIBBON / LIGHTNING /
+#     RIBBONBLADE / UVCONTROL 共用）────────────────────────────────────────────────
+# 前三类的开关是 applicationRule 的位，面板拆成独立行，注释键为 "applicationRule.<开关>"。
+_FLOWMAP_ANNOTATIONS = {
+    "enableFlowmap": {
+        "EN": "Distorts the main texture's UVs along the flowmap.",
+        "ZH": "按流动贴图扭曲主贴图的 UV。",
+    },
+    "flowmapPath": {
+        "EN": "The flowmap texture. Its R and G channels give the direction pixels are "
+              "pushed; 0.5 means no movement.",
+        "ZH": "流动贴图。R、G 通道给出像素被推开的方向，0.5 表示不动。",
+    },
+    "flowSpeed": {
+        "EN": "Flow cycles per second. When looping, two layers half a cycle apart fade "
+              "in and out in turn. 0 holds a fixed distortion.",
+        "ZH": "每秒播放的轮数。循环时两层错开半轮交替淡入淡出；为 0 时保持固定扭曲。",
+    },
+    "flowSpeedCoef": {
+        "EN": "Multiplies the speed once per frame. 1 = constant speed, above 1 speeds up, below 1 slows down; 0 counts as 1.",
+        "ZH": "速度每帧乘一次的倍率。1 为匀速，大于 1 逐渐加快，小于 1 逐渐减慢；0 按 1 计。",
+    },
+    "flowStrength": {
+        "EN": "How far pixels are pushed. At 1 a full-length flow direction moves them one "
+              "whole texture cell by the end of a cycle; negative values push the other way.",
+        "ZH": "扭曲幅度。强度 1 时，满幅的流动方向在一轮末尾推开一整格贴图；负值反向。",
+    },
+    "flowStrengthCoef": {
+        "EN": "Multiplies the strength once per frame. 1 = unchanged, below 1 fades the distortion out; 0 counts as 1.",
+        "ZH": "强度每帧乘一次的倍率。1 为不变，小于 1 逐渐减弱；0 按 1 计。",
+    },
+    "flowOnce": {
+        "EN": "Plays a single cycle and holds the final distortion. Off = loop.",
+        "ZH": "只播放一轮，停在最后的扭曲上；关闭时循环播放。",
+    },
+    "flowReverse": {
+        "EN": "Plays the cycle backwards. Only works with Freeze After One Play.",
+        "ZH": "反向播放这一轮。仅在「播放一次后冻结」开启时生效。",
+    },
+}
+
+FIELD_ANNOTATIONS.update({
+    (_t, _f): _v
+    for _t in ('RIBBON', 'STRAINRIBBON', 'LIGHTNING', 'RIBBONBLADE', 'UVCONTROL')
+    for _f, _v in _FLOWMAP_ANNOTATIONS.items()
+    if (_f not in ("flowOnce", "flowReverse") or _t in ("RIBBON", "RIBBONBLADE"))
+    and (_t, _f) != ("UVCONTROL", "flowmapPath")
+})
+FIELD_ANNOTATIONS.update({
+    (_t, "applicationRule." + _f): _FLOWMAP_ANNOTATIONS[_f]
+    for _t in ('BILLBOARD3D', 'PLANE', 'BILLBOARD2D')
+    for _f in ("enableFlowmap", "flowOnce", "flowReverse")
+})
+FIELD_ANNOTATIONS.update({
+    (_t, _f): _FLOWMAP_ANNOTATIONS[_f]
+    for _t in ('BILLBOARD3D', 'PLANE', 'BILLBOARD2D')
+    for _f in ("flowmapPath", "flowSpeed", "flowSpeedCoef", "flowStrength", "flowStrengthCoef")
+})
+FIELD_ANNOTATIONS.update({
+    (_t, "applicationRule"): {
+        "EN": "Unknown effect; not part of the flowmap settings. Usually off.",
+        "ZH": "作用未知，不属于流动贴图设置。通常关闭。",
+    }
+    for _t in ('BILLBOARD3D', 'PLANE', 'BILLBOARD2D')
+})
+# UVCONTROL 的流动贴图取材质里的 FlowMap 槽，扭曲的是网格 UV
+FIELD_ANNOTATIONS[("UVCONTROL", "enableFlowmap")] = {
+    "EN": "Distorts the mesh UVs along the material's flowmap.",
+    "ZH": "按材质里的流动贴图扭曲网格 UV。",
 }
 
 
@@ -4273,15 +3836,13 @@ FIELD_ANNOTATIONS = {
 # 公共查询函数
 # ─────────────────────────────────────────────────────────────────────────────
 
+
 def get_annotation(type_name: str, field_name: str) -> str:
     """
     按 (type_name, field_name) 查注释，并按当前 UI 语言返回字符串。
     type_name 大写（如 "EMITTERSHAPE3D"）；field_name 为 schema ori_name。
     值为 {"EN":.., "ZH":..} 字典，按 i18n.get_lang() 选取，缺语种回退英文。
 
-    若 (type_name, field_name) 有对应的 RE Engine 字段名（FIELD_OFFICIAL_NAMES，
-    来自 DTI type dump），在注释末尾追加一行权威交叉参考；label / ori_name / 索引均不变。
-    无 BT 注释但有名时，仅返回名行（使 ⓘ 仍可显示）。
     """
     base = ""
     entry = FIELD_ANNOTATIONS.get((type_name.upper(), field_name))
@@ -4292,26 +3853,5 @@ def get_annotation(type_name: str, field_name: str) -> str:
             base = entry.get(lang) or entry.get("EN") or ""
         else:
             base = entry  # backward safety
-
-    official = FIELD_OFFICIAL_NAMES.get((type_name.upper(), field_name))
-    if official:
-        name, crc = official[0], official[1]
-        conf = official[2] if len(official) > 2 else None   # "确认"/"高"/"中"/"低"/None
-        from . import i18n
-        lang = i18n.get_lang()
-        if lang == "ZH":
-            tag = "RE 字段名"
-            if conf and conf != "确认":
-                line = f"[{tag}] {conf}可能为 {name}"
-            else:
-                line = f"[{tag}] {name}"
-        else:
-            tag = "RE field"
-            conf_en = {"高": "high", "中": "medium", "低": "low"}.get(conf or "")
-            if conf_en:
-                line = f"[{tag}] likely({conf_en}): {name}"
-            else:
-                line = f"[{tag}] {name}"
-        return f"{base}\n{line}" if base else line
 
     return base

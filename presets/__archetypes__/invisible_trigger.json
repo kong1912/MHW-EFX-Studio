@@ -116,7 +116,7 @@
                         1
                     ],
                     "particleUseLocal": 1,
-                    "unknFlag1": 0,
+                    "invalidParticleScale": 0,
                     "constRelease": 4,
                     "constReleaseJitter": 0,
                     "jointNo": -1
@@ -137,11 +137,11 @@
                     "spawnFrameJitter": 0,
                     "emitterDelayFrame": 55,
                     "emitterDelayFrameJitter": 0,
-                    "spawnWaitFrame": 0,
-                    "spawnWaitFrameJitter": 0,
-                    "emitterRepeatCount": 1,
-                    "altBurstInterval": 0,
-                    "altBurstIntervalJitter": 0,
+                    "particleDelayFrame": 0,
+                    "particleDelayFrameJitter": 0,
+                    "revivalLoop": 1,
+                    "revivalInterval": 0,
+                    "revivalIntervalJitter": 0,
                     "spawnFlags": 0
                 }
             },
@@ -161,7 +161,7 @@
                     "status": 0,
                     "unknEnum3": 5,
                     "relationIndex": 0,
-                    "unknEnum5": 0,
+                    "useRelation": 0,
                     "unknFrame0": 0,
                     "unknFrame0Jitter": 0,
                     "unknFrame1": 0,

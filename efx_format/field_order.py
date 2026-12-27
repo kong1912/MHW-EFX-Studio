@@ -8,43 +8,45 @@
 """
 
 FIELD_ORDER_ANCHORS = {
-    # 开关应紧邻其控制字段；flowmapPath 锚点须指向 value/jitter 单元的 value 字段。
+    # 开关应紧邻其控制字段。流动贴图组的位置由 blender_efx/field_groups.py 决定。
     "BILLBOARD2D":  {
         "correctColorNo":          "applicationRule",
         "useColorRange":           "color",
         "colorRangeCorrectColorNo": "useColorRange",
         "blendMode":               "colorRange",
-        "flowmapPath":             "height",
     },
     "BILLBOARD3D":  {
         "correctColorNo":          "applicationRule",
         "useColorRange":           "color",
         "colorRangeCorrectColorNo": "useColorRange",
         "blendMode":               "colorRange",
-        "flowmapPath":             "height",
     },
     "PLANE":        {
         "correctColorNo":          "applicationRule",
         "useColorRange":           "color",
         "colorRangeCorrectColorNo": "useColorRange",
         "blendMode":               "colorRange",
-        "flowmapPath":             "height",
     },
     "RIBBON":       {
-        "flowmapPath": "enableFlowmap",
         # 两个 EPV 色槽分别紧邻 color 与 colorRange。
         "epvcolor_0": "spacer0",
         "epvcolor_1": "spacer1",
+        # 这两个字段在拉伸参数之后，但属于物理组
+        "unkn21":     "springiness",
+        "unkn22_0":   "unkn21",
     },
     "STRAINRIBBON": {
-        "flowmapPath": "enableFlowmap",
         # 两个 EPV 色槽分别紧邻 color 与 colorRange。
         "epv_color_slot1": "spacer00",
         "epv_color_slot2": "useColorRange",
+        "unknEnum11":      "displacementToggle",
+        "unknEnum12_00":   "unknEnum11",
     },
-    "LIGHTNING":    {"flowmapPath": "enableFlowmap"},
-    # RIBBONBLADE 的 flowmapPath 以相邻的稳定叶字段作锚点。
-    "RIBBONBLADE":  {"flowmapPath": "tailEnd.spacer5"},
+    "TURBULENCE": {"unknFlag3_4": "unkn1_0"},
+    "EXTERNREFERENCE": {"unknFlag1_6": "trigger_condition"},
+    "PTCOLLISION": {"bounceCount": "horizontalBounce"},
+    # PLEMISSIVE：子类独有的部位掩码排在基类字段之后，前面几段与 PARENTEMISSIVE 相同
+    "PLEMISSIVE": {"body_p": "unknFixed5_4", "wp_p": "body_p"},
     # MESH 的颜色、发光和旋转控制按其所属字段组显示。
     "MESH": {
         "useColorRange":         "color",
@@ -55,21 +57,83 @@ FIELD_ORDER_ANCHORS = {
         "rotationOrder":         "rotation",
     },
 
-    # 成组字段保持相邻显示。
-    "ROTATEANIM": {"spin_velocity": "billboardRotationCoef"},
-    "RAYCAST": {"speed": "maxDistance"},
-    # VELOCITY3D 按控制项、运动参数和类型专属字段分组显示。
-    "VELOCITY3D": {
-        "speed":                 "typeFlag",
-        "speedCoef":             "speed",
-        "movementDelay":         "speedCoef",
-        "velocityType":          "movementDelay",
-        "minMovementThreshold":  "sizeZ",
+    # 以下类型按 blender_efx/field_groups.py 的 TYPE_SECTIONS 分段排列。
+    "LIFE": {"indefiniteLifespan": "vanishFrame", "unknFrame": "timeToDeath"},
+    "BLINK": {"unkn1_0": "highFrequencyWidth"},
+    "UVSEQUENCE": {"uvsPath": "typeFlag"},
+    "EMITTERSHAPE2D": {
+        "shapeType":       "typeFlag",
+        "rangeDivideAxis": "rangeY",
     },
-    # EMITTERSHAPE3D 的分段和射线依赖控制贴近所属字段。
+    "RAYCAST": {
+        "spacer1":       "spacer0",
+        "spacer2":       "spacer1",
+        "spacer3":       "spacer2",
+        "direction":     "spacer3",
+        "startOffset":   "direction",
+        "startDistance": "startOffset",
+        "maxDistance":   "startDistance",
+        "speed":         "maxDistance",
+        "prop2":         "rayCastFlags",
+    },
+    "HOMING": {
+        "homingTarget":         "spacer",
+        "vanishMode":           "maxSpeed",
+        "vanishRadius":         "vanishMode",
+        "forceFieldMode":       "vanishRadius",
+        "forceFieldRadius":     "forceFieldMode",
+        "forceFieldSpeedScale": "forceFieldRadius",
+    },
+    "ROTATEANIM": {"spin_velocity": "billboardRotationCoef"},
+    "VELOCITY3D": {
+        "speed":                "typeFlag",
+        "speedCoef":            "speed",
+        "minMovementThreshold": "speedCoef",
+        "velocityType":         "minMovementThreshold",
+        "movementDelay":        "sizeZ",
+        "gravity":              "movementDelay",
+    },
+    "VELOCITY2D": {
+        "speed":         "typeFlag",
+        "speedCoef":     "speed",
+        "velocityType":  "speedCoef",
+        "rotation":      "velocityType",
+        "movementDelay": "divergenceY",
+        "gravity":       "movementDelay",
+    },
+    "FADEBYANGLE": {"rotation": "rotOrder"},
+    # RIBBONBLADE：形状段夹着的未知字段挪到尾部段之后
+    "RIBBONBLADE": {
+        "uvRepetition":  "contractionSpeed",
+        "useEmissiveRange":      "emissiveStrength",
+        "emissiveStrengthRange": "useEmissiveRange",
+        "unknFixed0_1":  "tailUnkn18_0",
+        "spacer1":       "unknFixed0_1",
+        "unknFlag07_0":  "spacer1",
+        "spacer2b":      "unknFlag07_0",
+        "unknEnum10":    "spacer2b",
+        "unknFlag12_0":  "unknEnum10",
+        "unknFlag12_1":  "unknFlag12_0",
+        "unknFixed12_2": "unknFlag12_1",
+        "spacer3":       "unknFixed12_2",
+    },
+    "SPAWN": {
+        "loopNum":         "spawnNum",
+        "revivalLoop":     "spawnFrame",
+        "revivalInterval": "revivalLoop",
+    },
     "EMITTERSHAPE3D": {
-        "rangeDivideAxis": "scanAngleVertical",
-        "rayCastDependency": "rangeXYZ",
+        "shapeType":                "typeFlag",
+        "rangeDivideHorizontalNum": "rangeDivideAxis",
+        "rangeDivideVerticalNum":   "rangeDivideHorizontalNum",
+        "radiusOrigin":             "scanAngleVertical",
+    },
+    # 末端形状沿用 EMITTERSHAPE3D 的显示顺序。
+    "LIGHTNING": {
+        "terminal_shapeType":                "useTerminalShape",
+        "terminal_rangeDivideHorizontalNum": "terminal_rangeDivideAxis",
+        "terminal_rangeDivideVerticalNum":   "terminal_rangeDivideHorizontalNum",
+        "terminal_radiusOrigin":             "terminal_scanAngleVertical",
     },
     # RGBFIRE 按全局、火焰、烟雾与插值字段分组显示。
     "RGBFIRE": {

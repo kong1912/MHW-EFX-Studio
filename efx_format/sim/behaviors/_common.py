@@ -2,18 +2,14 @@
 """渲染主体之间共用的函数。
 
 BILLBOARD3D / PLANE / RIBBON / MESH 具有同一组语义相同的颜色字段（color / colorRange /
-useColorRange / brightness / blendMode），统一在此实现，避免四处重复及由此产生的不一致。
+useColorRange / brightness / blendMode（启用自发光）），统一在此实现，避免四处重复及由此产生的不一致。
 
-染色模型：`color` 与 `colorRange` 构成 RGBA 四元组的固定值与随机范围，各通道**独立**在两者
-之间取值，**alpha（第 4 字节）同样参与**：
+染色模型：`color` 与 `colorRange` 是 RGBA 四元组的两端，所有通道（含 alpha）共用一个随机
+系数在两者之间插值，颜色落在两端连线上：
 
-    通道值 = color[i] + (colorRange[i] − color[i]) × t[i]，t[i] 逐通道独立抽取
+    通道值 = color[i] + (colorRange[i] − color[i]) × t，t 每个粒子抽一次
 
 仅在 `useColorRange=1` 时抽取，否则直接使用 color；MESH 另有总开关 `disableAllColorRange`。
-不采用「color + 随机[0, colorRange]」的加法读法，依据是 `colorRange` 的第 4 字节绝大多数为
-255：视作第二个颜色的 alpha 合理，视作 alpha 的随机量则不合理。`SimConfig.color_range_mode`
-提供三档：`'channel'`（默认，逐通道各抽一个 t）、`'shared'`（所有通道共用一个 t）、`'add'`
-（加法读法）。
 
 发射器动态旋转：`rot_dynamic` 为发射器自身的旋转量，`host_rotation` 为从 PTLIFE 父实例继承的
 旋转量。父发射器旋转时，其派生的子发射器（包括生成位置与初速度）须随之旋转，否则子特效始终朝
@@ -41,10 +37,6 @@ from ..rng import jitter, jitter_int
 from ..state import Vec3
 from ..vecmath import ROT_ORDER_TRANSFORM, rot_order_name, rotate_euler
 
-BLEND_ALPHA = 0
-BLEND_ADDITIVE = 1
-
-
 def rgba(seq, missing=1.0):
     """将 XYZ type 2 的四个字节（`<4B`）转换为 0-1 浮点四元组。
 
@@ -67,11 +59,8 @@ def _clamp01(v):
 
 def _mix(base, other, roll):
     """将出生时抽取的系数应用于静态色（可能已由 TIML 更新）。"""
-    kind, k = roll
-    if kind == "add":
-        out = [base[i] + k[i] for i in range(4)]
-    else:
-        out = [base[i] + (other[i] - base[i]) * k[i] for i in range(4)]
+    _kind, k = roll
+    out = [base[i] + (other[i] - base[i]) * k[i] for i in range(4)]
     return (out[0], out[1], out[2], _clamp01(out[3]))
 
 
@@ -87,16 +76,22 @@ def roll_rgba(f, rng, cfg, color_field="color", range_field="colorRange",
     if not on:
         return base, NO_ROLL
 
-    mode = getattr(cfg, "color_range_mode", "channel")
-    if mode == "add":
-        amt = rgba(f.raw(range_field), missing=0.0)
-        roll = ("add", tuple(jitter(0.0, a, rng, cfg.jitter_mode) for a in amt))
-    elif mode == "shared":
-        t = rng.random()
-        roll = ("lerp", (t, t, t, t))
-    else:                                    # 'channel'（默认）：各通道独立抽取
-        roll = ("lerp", tuple(rng.random() for _ in range(4)))
+    t = rng.random()
+    roll = ("lerp", (t, t, t, t))
     return _mix(base, rgba(f.raw(range_field)), roll), roll
+
+
+def jitter_offsets(f, rolled):
+    """出生时记下各字段抽到的值与当时静态值之差，`rolled` 为 {字段名: 抽到的值}。
+
+    带 TIML 时字段每帧按曲线重新求值，再加回这份偏移（见 `with_offset`），否则随机部分会丢失。
+    """
+    return {k: v - f.get(k, 1.0) for k, v in rolled.items()}
+
+
+def with_offset(f, field, offs, default=1.0):
+    """返回字段的当前曲线值加上出生时的随机偏移。"""
+    return f.get(field, default) + (offs.get(field, 0.0) if offs else 0.0)
 
 
 def pick_color(f, roll=NO_ROLL, color_field="color", range_field="colorRange"):
@@ -109,21 +104,21 @@ def pick_color(f, roll=NO_ROLL, color_field="color", range_field="colorRange"):
 def quad_size(p, cfg, scale, width, height):
     """面片本帧的宽高（`Vec3`，z 恒为 1），结果限定为非负。
 
-    `scaleanim_add_target='size'` 时 SCALEANIM 的增量加在尺寸字段上：SizeScalarAdd 加
-    `scale`，SizeXAdd / SizeYAdd 加 `width` / `height`；否则乘以归一化倍率 `p.scale`。
+    SizeScalarAdd 的增量加在 `scale` 上，SizeXAdd / SizeYAdd 的增量加在从 1 起的逐轴倍率上。
     """
-    if getattr(cfg, "scaleanim_add_target", "size") != "size":
-        return Vec3(width * scale * p.scale.x, height * scale * p.scale.y, 1.0)
     ax = p.rolled.get("sa_axis")
     s = max(0.0, scale + p.rolled.get("sa_scalar", 0.0))
     if ax is None:
         return Vec3(width * s, height * s, 1.0)
-    return Vec3(max(0.0, width + ax[0]) * s, max(0.0, height + ax[1]) * s, 1.0)
+    return Vec3(width * max(0.0, 1.0 + ax[0]) * s, height * max(0.0, 1.0 + ax[1]) * s, 1.0)
 
 
-def blend_name(f, field="blendMode"):
-    """ENUM_BLEND_MODE：0=Alpha 混合，1=加法混合。"""
-    return "ADDITIVE" if f.i(field) == BLEND_ADDITIVE else "ALPHA"
+def emissive_on(f):
+    """「启用自发光」（ori_name 为 blendMode）：开启时 brightness 生效，关闭时亮度按 1 计。
+
+    它不决定混合方式，混合方式由 SHADERSETTINGS.blendStateType 决定。
+    """
+    return bool(f.i("blendMode"))
 
 
 def epv_note(f, em, block, *slots):
@@ -228,13 +223,12 @@ def roll_color_param(f, rng, cfg, prefix):
     """出生时抽取一段 ColorParam，返回供 `color_param_weight` 使用的 dict。"""
     if not f.i(prefix + "useLife"):
         return None                 # 整段不生效，权重恒为 1
-    mode = cfg.jitter_mode
     appear = max(0, jitter_int(f.get(prefix + "appearFrame"),
-                               f.get(prefix + "appearFrameJitter"), rng, mode))
+                               f.get(prefix + "appearFrameJitter"), rng))
     keep = max(0, jitter_int(f.get(prefix + "keepFrame"),
-                             f.get(prefix + "keepFrameJitter"), rng, mode))
+                             f.get(prefix + "keepFrameJitter"), rng))
     vanish = max(0, jitter_int(f.get(prefix + "vanishFrame"),
-                               f.get(prefix + "vanishFrameJitter"), rng, mode))
+                               f.get(prefix + "vanishFrameJitter"), rng))
     return {"appear": appear, "keep": keep, "vanish": vanish}
 
 
@@ -261,26 +255,32 @@ def color_param_weight(st, age):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def oscillator_omega(cfg, freq):
-    """将 LowFrequency / HighFrequency 换算为每帧弧度，单位由 `SimConfig.oscillator_freq_unit` 决定。"""
-    unit = getattr(cfg, "oscillator_freq_unit", "hz")
-    if unit == "rad_per_frame":
-        return float(freq)
+    """将 LowFrequency / HighFrequency（每秒周期数）换算为每帧弧度。"""
     fps = float(getattr(cfg, "fps", 60) or 60)
-    if unit == "rad_per_second":
-        return float(freq) / fps
     return 2.0 * math.pi * float(freq) / fps
 
 
 def blend_two_colors(cfg, c0, w0, c1, w1):
-    """按权重将两种颜色合成为一个 tint，合成方式由 `SimConfig.rgb_tint_mode` 决定。"""
-    mode = getattr(cfg, "rgb_tint_mode", "weighted")
-    if mode == "first":
-        return list(c0)
-    if mode == "second":
-        return list(c1)
-    if mode == "mix":
-        w0 = w1 = 1.0
+    """按两层各自的权重将两种颜色加权平均为一个 tint。"""
     t = w0 + w1
     if t <= 1e-9:
         return [0.5 * (c0[i] + c1[i]) for i in range(3)]
     return [(c0[i] * w0 + c1[i] * w1) / t for i in range(3)]
+
+
+def roll_coef(f, field, rng):
+    """抽取逐帧倍率 `field`（含 `field + "Jitter"`）；结果为 0 时按 1 计，即不衰减。"""
+    return jitter(f.get(field, 1.0), f.get(field + "Jitter"), rng) or 1.0
+
+
+def scale_alpha(p, key, k):
+    """把 alpha 乘以 `k`（截断到 1），基准取本帧未被乘过的值。
+
+    其它属性（通常是 LIFE）本帧重写了 alpha 时以新值为基准；否则沿用上一帧的基准，避免没有
+    LIFE 时逐帧累乘。`key` 为基准在 p.rolled 里的键，每个调用方各用一个。
+    """
+    got = p.rolled.get(key)
+    base = got[0] if got is not None and p.alpha == got[1] else p.alpha
+    out = min(1.0, base * k)
+    p.rolled[key] = (base, out)
+    p.alpha = out

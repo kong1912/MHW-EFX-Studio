@@ -116,7 +116,7 @@
                         1
                     ],
                     "particleUseLocal": 0,
-                    "unknFlag1": 0,
+                    "invalidParticleScale": 0,
                     "constRelease": 0,
                     "constReleaseJitter": 0,
                     "jointNo": -1
@@ -137,11 +137,11 @@
                     "spawnFrameJitter": 0,
                     "emitterDelayFrame": 0,
                     "emitterDelayFrameJitter": 0,
-                    "spawnWaitFrame": 0,
-                    "spawnWaitFrameJitter": 0,
-                    "emitterRepeatCount": 1,
-                    "altBurstInterval": 0,
-                    "altBurstIntervalJitter": 0,
+                    "particleDelayFrame": 0,
+                    "particleDelayFrameJitter": 0,
+                    "revivalLoop": 1,
+                    "revivalInterval": 0,
+                    "revivalIntervalJitter": 0,
                     "spawnFlags": 0
                 }
             },
@@ -149,14 +149,14 @@
                 "type": "LIFE",
                 "fields": {
                     "typeFlag": 8,
-                    "fadeInDuration": 0,
-                    "fadeInDurationJitter": 0,
-                    "duration": 10,
-                    "durationJitter": 0,
+                    "appearFrame": 0,
+                    "appearFrameJitter": 0,
+                    "keepFrame": 10,
+                    "keepFrameJitter": 0,
                     "unknFrame": 0,
                     "unknFrameJitter": 0,
-                    "fadeOutDuration": 0,
-                    "fadeOutDurationJitter": 0,
+                    "vanishFrame": 0,
+                    "vanishFrameJitter": 0,
                     "timeToDeath": 0,
                     "timeToDeathJitter": 0,
                     "indefiniteLifespan": 0

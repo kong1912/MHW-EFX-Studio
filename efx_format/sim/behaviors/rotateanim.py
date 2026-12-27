@@ -14,14 +14,14 @@
 billboard 的 rotation），自旋写入三个轴。
 
 维护约束：
-- 参与自旋的轴只由 `spin_velocity` 的逐轴取值决定，**不读取 `spinAxisMask`**。后者的取值超出
-  三位，与 spin_velocity 的非零轴也没有对应关系，实际作用未知；按轴掩码过滤会屏蔽有角速度的轴。
+- 参与自旋的轴只由 `spin_velocity` 的逐轴取值决定。
 - 写入 `p.rot` 的自旋角必须取负：游戏给出的角速度方向，与 `oriented_basis` 绕法线的右手旋转在
   游戏到 Blender 的坐标映射下相反。目前只校准了「绕 Z 自旋 + PLANE」一种组合，另两轴按相同
   符号处理。
-- 自旋角除写入 `p.rot`（供 PLANE / MESH 等三维渲染体使用）外，必须另存于
-  `p.rolled["spin_ang"]`：billboard 每帧都朝向相机，只有绕法线（即视线方向）的自旋在屏幕上
-  可见，由 BILLBOARD3D 在 `build_render` 中按相机朝向取分量（`SimConfig.rotateanim_billboard_axis`）。
+- 自旋角除写入 `p.rot`（供 MESH 等三维渲染体使用）外，必须另存于 `p.rolled["spin_ang"]`：
+  billboard 每帧都朝向相机，只有绕法线（即视线方向）的自旋在屏幕上可见，由 BILLBOARD3D 在
+  `build_render` 中按相机朝向取分量（`SimConfig.rotateanim_billboard_axis`）；PLANE 用它绕
+  面片局部轴自旋，并从 `p.rot.z` 里扣掉 Z 分量。
 - 「随机方向」按 50% 概率取负、自旋三轴独立衰减、平面旋转的方向，三项均无实机样本验证。
 - TIML（A1）：billboardRotation / spin_velocity 每帧取「曲线值 + 出生时抽取的抖动偏移」为基准，
   乘以出生时定下的方向符号与 Coef 自延迟结束起的累积衰减；没有轨道时与逐帧递推完全一致。
@@ -32,6 +32,7 @@ from ...hashes import ROTATEANIM
 from ..registry import Behavior, register
 from ..rng import jitter, jitter_int
 from ..stages import XFORM
+from ._common import roll_coef
 
 MODE_PLANE = 0
 MODE_PLANE_RANDOM_DIR = 1
@@ -65,22 +66,19 @@ class RotateAnim(Behavior):
         st = {
             "mode": mode_v,
             "delay": max(0, jitter_int(f.get("rotateDelayStart"),
-                                       f.get("rotateDelayStartJitter"), rng,
-                                       cfg.jitter_mode)),
+                                       f.get("rotateDelayStartJitter"), rng)),
         }
 
         if mode_v in (MODE_PLANE, MODE_PLANE_RANDOM_DIR):
             static = f.get("billboardRotation")
-            speed = jitter(static, f.get("billboardRotationJitter"), rng, cfg.jitter_mode)
+            speed = jitter(static, f.get("billboardRotationJitter"), rng)
             sign = _SPIN_SIGN
             if mode_v == MODE_PLANE_RANDOM_DIR and rng.random() < 0.5:
                 sign = -sign
             st["plane_v"] = speed * sign
             if self._has_tracks:
                 st["tl"] = {"sign": sign, "off": speed - static, "decay": 1.0}
-            st["plane_a"] = jitter(f.get("billboardRotationCoef", 1.0),
-                                   f.get("billboardRotationCoefJitter"), rng,
-                                   cfg.jitter_mode)
+            st["plane_a"] = roll_coef(f, "billboardRotationCoef", rng)
         else:
             # spin_velocity 为 XYZ type 0：各轴由固定值与随机幅度成对组成
             base = f.xyz_lo("spin_velocity")
@@ -91,20 +89,18 @@ class RotateAnim(Behavior):
             offs = []
             for i, ax in enumerate(("X", "Y", "Z")):
                 if not base[i] and not amount[i] and not self._has_tracks:
-                    # 该轴没有角速度即不旋转，不读取 spinAxisMask
+                    # 该轴没有角速度即不旋转
                     vel.append(0.0)
                     acc.append(1.0)
                     continue
-                raw = jitter(base[i], amount[i], rng, cfg.jitter_mode)
+                raw = jitter(base[i], amount[i], rng)
                 sign = _SPIN_SIGN
                 if mode_v == MODE_SPIN_RANDOM_DIR and rng.random() < 0.5:
                     sign = -sign    # 各轴独立随机方向
                 vel.append(raw * sign)
                 signs.append(sign)
                 offs.append(raw - base[i])
-                acc.append(jitter(f.get("spinSpeedCoef" + ax, 1.0),
-                                  f.get("spinSpeedCoef" + ax + "Jitter"), rng,
-                                  cfg.jitter_mode))
+                acc.append(roll_coef(f, "spinSpeedCoef" + ax, rng))
             st["spin_v"] = vel
             st["spin_a"] = acc
             if self._has_tracks:

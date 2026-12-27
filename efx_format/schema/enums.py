@@ -78,11 +78,14 @@ ENUM_PTLIFE_STATUS = EnumDef("PtLifeStatus", [
     (-1, "Unknown", "未知"),
 ])
 # PTCOLLISION：碰撞状态
-ENUM_EXTERNREF_TRIGGER = EnumDef("ExternRefTrigger", [
-    (0, "Default", "默认"),
-    (1, "Over Emitter Lifetime", "随发射器生命周期"),
-    (2, "Unknown", "未知"),
-    (3, "Over Particle Lifetime", "随粒子生命周期"),
+# EXTERNREFERENCE 触发条件：bit0 开启过渡，bit1 改按粒子生命周期（只和 bit0 一起出现）
+BITS_EXTERNREF_TRIGGER = [
+    (0x1, "Over Lifetime", "随生命周期过渡"),
+    (0x2, "Use Particle Lifetime", "按粒子生命周期"),
+]
+ENUM_PTLIFE_RELATION = EnumDef("PtLifeRelation", [
+    (0, "Enabled", "启用"),
+    (-1, "Disabled", "停用"),
 ])
 ENUM_HOMING_TARGET = EnumDef("HomingTarget", [
     (0, "Spawn Point", "生成点"),
@@ -90,7 +93,7 @@ ENUM_HOMING_TARGET = EnumDef("HomingTarget", [
     (2, "World Origin", "世界原点"),
     (3, "World Origin", "世界原点"),
 ])
-# HOMING：以目标为中心的力场区域规则
+# HOMING：以目标为中心的作用场区域规则
 ENUM_HOMING_FORCEFIELD = EnumDef("HomingForceFieldMode", [
     (0, "None", "无"),
     (1, "Cull Spawn Inside", "内部出生剔除"),
@@ -103,28 +106,53 @@ ENUM_HOMING_VANISH = EnumDef("HomingVanishMode", [
     (1, "Cancel Infinite Life", "取消无限寿命"),
     (2, "Vanish Immediately", "立即消失"),
 ])
-ENUM_RENDER_LAYER = EnumDef("RenderLayerMode", [
-    (0, "3D Billboard", "3D Billboard"), 
-    (2, "Plane", "Plane"),
-    (3, "Bypass Tonemap", "无视色调滤镜"),
-    (6, "3D Billboard v6", "3D Billboard 变体6"), 
-    (7, "3D Billboard v7", "3D Billboard 变体7"),
-    (8, "3D Billboard v8", "3D Billboard 变体8"), 
-    (9, "3D Billboard v9", "3D Billboard 变体9"),
+# SHADERSETTINGS.particleLighting：粒子受场景光照与阴影的方式。2 语料极少且未测，不列入下拉。
+ENUM_PARTICLE_LIGHTING = EnumDef("ParticleLighting", [
+    (0, "Unlit", "不受光"),
+    (1, "Per Particle", "逐粒子"),
+    (2, "Unknown (2)", "未知 (2)", True),
+    (3, "Per Pixel", "逐像素"),
 ])
-ENUM_SHADER_CONTROL = EnumDef("ShaderControlFlag", [
-    (0, "No Alpha", "无 alpha"), 
-    (1, "Alpha Enabled", "启用 alpha"),
-    (2, "Emissive", "自发光"), 
-    (3, "Inverted Color + Alpha", "反色 + alpha"), 
-    (6, "Greyscale", "灰度"),
+# SHADERSETTINGS.drawMode：单一枚举，不按位拆分；未列出的取值按默认处理。
+# 6～9 与 0 在实机上无可辨差异，暂按光暗过渡的插值方式不同处理。
+ENUM_DRAW_MODE = EnumDef("DrawMode", [
+    (0, "Default", "默认"),
+    (2, "Water Ripple", "水面波纹"),
+    (3, "Overlay (No Tone Mapping)", "覆盖层（不受色调处理）"),
+    (6, "Lighting Transition 6?", "光暗过渡 6?"),
+    (7, "Lighting Transition 7?", "光暗过渡 7?"),
+    (8, "Lighting Transition 8?", "光暗过渡 8?"),
+    (9, "Lighting Transition 9?", "光暗过渡 9?"),
 ])
-ENUM_ROTATION_MODE = EnumDef("RotationMode", [
-    (0, "Plane Rotation", "平面旋转系"), 
-    (1, "Plane + Random Dir", "平面旋转 + 随机正反"),
-    (2, "Spin Velocity", "自旋速度系"), 
-    (3, "Spin + Random Dir", "自旋速度 + 随机正反"),
+# SHADERSETTINGS.drawTarget：只在 2D 屏幕叠加层上非 0。1～3 的含义按官方层名推断。
+ENUM_DRAW_TARGET = EnumDef("DrawTarget", [
+    (0, "Screen", "屏幕"),
+    (1, "Overlay Color?", "叠加层颜色?"),
+    (2, "Overlay Normal?", "叠加层法线?"),
+    (3, "Overlay Mask?", "叠加层遮罩?"),
 ])
+# SHADERSETTINGS.blendStateType：渲染项与背景的混合方式，覆盖渲染体自身的设置。
+# 4/5/7/9/10 与对应基础模式的画面相同。4/10 语料未出现，9 看不出独立特征，不列入下拉；
+# 5 只出现在贴花 PtBehavior 上，6 多用于不显示的承载 Entry。
+ENUM_BLEND_STATE = EnumDef("BlendState", [
+    (0, "Opaque", "不透明"),
+    (1, "Alpha", "Alpha 混合"),
+    (2, "Additive", "加法"),
+    (3, "Inverse Multiply", "反相乘法"),
+    (4, "Opaque (4)", "不透明 (4)", True),
+    (5, "PtBehavior (decal)", "PtBehavior (decal)"),
+    (6, "NoDraw", "不绘制(dummy)"),
+    (7, "Additive (7)", "加法 (7)"),
+    (8, "Multiply", "乘法"),
+    (9, "Alpha (9)", "Alpha 混合 (9)", True),
+    (10, "Opaque (10)", "不透明 (10)", True),
+])
+# ROTATEANIM：加载时拆成两个独立开关；bit1 在界面上按二选一显示
+BITS_ROTATION_MODE = [
+    BitEnum(0x2, [(0, "Plane Rotation", "平面旋转"), (1, "Spin Velocity", "自旋速度")],
+            "Rotation Type", "旋转方式"),
+    BitDef(0x1, "Random Direction", "随机正反"),
+]
 
 # PARENTOPTIONS：逐轴跟随模式；前三项共享，第四项按字段区分
 _TRACKING_BASE = [
@@ -137,16 +165,16 @@ ENUM_TRACKING_POS = EnumDef("TrackingModePos",
 ENUM_TRACKING_ANGLE = EnumDef("TrackingModeAngle",
     _TRACKING_BASE + [(3, "Snap to Angle And Track", "对齐到角度并追踪")])  # angle
 
-# MESH.tracking_flags 是不可组合的枚举，未知值保留原整数
+# MESH.tracking_flags 是不可组合的枚举，未知值保留原整数；3/5/7 不列入下拉
 ENUM_MESH_TRACKING_FLAGS = EnumDef("MeshTrackingFlags", [
-    (0, "Guide Source", "引导源"),
-    (1, "Away from Source", "远离源"),
+    (0, "Face Source", "面向源"),
+    (1, "Face Away From Source", "背对源"),
     (2, "Look Away From Camera", "背对摄像机"),
-    (3, "WTF Occupies Entire Map", "WTF 占满整张地图"),
-    (4, "Guide Camera", "引导摄像机"),
-    (5, "Disappears", "消失"),
+    (3, "WTF Occupies Entire Map", "WTF 占满整张地图", True),
+    (4, "Face Camera", "面向摄像机"),
+    (5, "Disappears", "消失", True),
     (6, "Don't Track Rotation At All", "完全不追踪旋转"),
-    (7, "Disappears", "消失"),
+    (7, "Disappears", "消失", True),
     (8, "Perpendicular to Ground, Don't Track", "垂直于地面且不追踪"),
     (10, "Unknown (10)", "未知 (10)"),
 ])
@@ -165,7 +193,7 @@ BITS_SPAWN_FLAGS = [
     (0x02, "RayCastHitOnly?", "RayCastHitOnly?"),
     (0x04, "RayCastDependency?", "RayCastDependency?"),
     (0x08, "InitializeFull?", "InitializeFull?"),
-    (0x10, "InterporatePos?", "InterporatePos?"),
+    (0x10, "Interpolate?", "Interpolate?"),
     (0x20, "UseSpawnFrame", "UseSpawnFrame"),
 ]
 
@@ -192,6 +220,9 @@ BITS_FADEBYANGLE_FLAGS = [
     (0x4, "Unknown", "未知"),
 ]
 
+# MESH BeginMod3：5 个独立位，作用均未知
+BITS_MESH_BEGINMOD3 = [(1 << _i, "Unknown Bit %d" % _i, "未知位 %d" % _i) for _i in range(5)]
+
 # PLANE：bit0 为总开关，bit1/bit2 为其子模式
 BITS_PLANE_UNKN5_1 = [
     (0x1, "Enable", "启用（总开关）"),
@@ -203,11 +234,8 @@ BITS_PLANE_UNKN5_1 = [
 BITS_APPLICATION_RULE = [
     BitDef(0x04, "Enable Flowmap", "启用流动贴图"),
     BitDef(0x08, "Freeze After One Play", "播放一次后冻结"),
-    BitEnum(0x30, [
-        (0, "Default", "默认"),
-        (1, "Mode 1", "模式1"),
-        (2, "Mode 2", "模式2"),
-    ], "Application Mode", "应用模式"),
+    BitDef(0x10, "Reverse Playback", "逆向播放"),
+    BitDef(0x20, "Unknown Bit 0x20", "未知位 0x20"),
 ]
 
 # UVSEQUENCE：四个互斥的 2 位组
@@ -229,6 +257,18 @@ BITS_LOOPING_MODE = [
 ]
 
 # 渲染主体共用的 LightGroup 位序；0xFF 是独立的全选哨兵
+# MESH.shadowCastBitflag：全部关闭时模型和阴影都不绘制
+BITS_MESH_DRAW = [
+    (0x01, "Draw Model", "绘制模型"),
+    (0x02, "Draw Shadow", "绘制阴影"),
+    (0x04, "Unknown (bit 2)", "未知（位 2）"),
+    (0x08, "Unknown (bit 3)", "未知（位 3）"),
+    (0x10, "Unknown (bit 4)", "未知（位 4）"),
+    (0x20, "Unknown (bit 5)", "未知（位 5）"),
+    (0x40, "Unknown (bit 6)", "未知（位 6）"),
+    (0x80, "Unknown (bit 7)", "未知（位 7）"),
+]
+
 BITS_LIGHT_GROUP = [
     (0x01, "VFX", "VFX"),
     (0x02, "Player/Otomo", "玩家/艾露猫"),
@@ -300,11 +340,11 @@ ENUM_LOOPING_ORIENTATION = EnumDef("LoopingOrientation", [
     (3, "Random", "随机"),
 ])
 
-# REFRACTION：pixelNormalOffset
-ENUM_REFRACTION_OFFSET = EnumDef("RefractionOffset", [
-    (0, "None", "不偏移"),
-    (1, "Single", "单次偏移"),
-    (2, "Multiple", "多重偏移"),
+# REFRACTION：distortionType
+ENUM_DISTORTION_TYPE = EnumDef("DistortionType", [
+    (0, "Light Refraction", "轻度折射"),
+    (1, "Refraction", "折射"),
+    (2, "Directional Blur", "方向模糊"),
 ])
 
 # Root.UnitBoundary：语义仍待确认

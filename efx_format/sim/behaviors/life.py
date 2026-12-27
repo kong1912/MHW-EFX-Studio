@@ -3,14 +3,12 @@
 
 字段职能：
 
-    fadeInDuration / duration / fadeOutDuration  三段时长，各带一个 Jitter
-    timeToDeath                                  语义未确认，不参与寿命计算
-    indefiniteLifespan                           置位时不按寿命判定死亡
-    unknFrame                                    名称中的 Frame 仅为占位，不使用
+    appearFrame / keepFrame / vanishFrame  淡入、保持、淡出三段时长，各带一个 Jitter
+    timeToDeath                            语义未确认，不参与寿命计算
+    indefiniteLifespan                     置位时不按寿命判定死亡
+    unknFrame                              名称中的 Frame 仅为占位，不使用
 
-总寿命的计算方式由 `SimConfig.life_model` 选择：`'sum'`（默认）为 fadeIn + duration +
-fadeOut；`'duration'` 视 duration 为总长，淡入淡出包含在内。现有样本无法区分两种读法，
-故两者均保留。
+总寿命为 appearFrame + keepFrame + vanishFrame。
 
 维护约束：
 - `indefiniteLifespan` 以 `p.life = 0` 实现，其含义是不按寿命判定死亡，而非寿命为零。
@@ -34,21 +32,15 @@ class Life(Behavior):
         if f is None:
             return
         cfg = em.config
-        mode = cfg.jitter_mode
 
-        fade_in = max(0, jitter_int(f.get("fadeInDuration"), f.get("fadeInDurationJitter"),
-                                    rng, mode))
-        duration = max(0, jitter_int(f.get("duration"), f.get("durationJitter"),
-                                     rng, mode))
-        fade_out = max(0, jitter_int(f.get("fadeOutDuration"), f.get("fadeOutDurationJitter"),
-                                     rng, mode))
+        fade_in = max(0, jitter_int(f.get("appearFrame"), f.get("appearFrameJitter"),
+                                    rng))
+        duration = max(0, jitter_int(f.get("keepFrame"), f.get("keepFrameJitter"),
+                                     rng))
+        fade_out = max(0, jitter_int(f.get("vanishFrame"), f.get("vanishFrameJitter"),
+                                     rng))
 
-        if cfg.life_model == "duration":
-            total = duration
-            # 淡出段位于总长的末尾
-            fade_out = min(fade_out, max(0, total - fade_in))
-        else:                                    # 'sum'（默认）
-            total = fade_in + duration + fade_out
+        total = fade_in + duration + fade_out
 
         p.rolled["life_fade_in"] = fade_in
         p.rolled["life_fade_out"] = fade_out

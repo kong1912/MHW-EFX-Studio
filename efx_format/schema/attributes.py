@@ -12,16 +12,16 @@ from .enums import (
     ENUM_SHAPE_TYPE3D, ENUM_RANGE_DIVIDE_AXIS, ENUM_RANGE_DIVIDE_AXIS_2D,
     ENUM_ROTATION_CORRECT_TYPE, ENUM_RAYCAST_DEPENDENCY,
     ENUM_SHAPE_TYPE2D, ENUM_COLLISION_PHYSICS, ENUM_IMPACT_PLAY_TRIGGER_MODE, ENUM_PTLIFE_STATUS,
-    ENUM_EXTERNREF_TRIGGER,
+    ENUM_PTLIFE_RELATION,
     ENUM_RAYCAST_DIR, ENUM_RAYCAST_ID, ENUM_HOMING_TARGET, ENUM_HOMING_FORCEFIELD, ENUM_HOMING_VANISH,
-    ENUM_RENDER_LAYER, ENUM_SHADER_CONTROL, ENUM_ROTATION_MODE,
-    ENUM_TRACKING_POS, ENUM_TRACKING_ANGLE, ENUM_REFRACTION_OFFSET,
+    ENUM_PARTICLE_LIGHTING, ENUM_DRAW_MODE, ENUM_DRAW_TARGET, ENUM_BLEND_STATE, BITS_ROTATION_MODE,
+    ENUM_TRACKING_POS, ENUM_TRACKING_ANGLE, ENUM_DISTORTION_TYPE,
     ENUM_UNITBOUNDARY_TYPE,
-    BITS_ENABLE_VELOCITY, BITS_ROTATEANIM_SPIN_FLAGS, BITS_RANDOMFIX_TABLE,
+    BITS_ENABLE_VELOCITY, BITS_RANDOMFIX_TABLE,
     BITS_FADEBYANGLE_FLAGS,
     BITS_SPAWN_FLAGS,
     BITS_RAYCAST_ATTR, BITS_RAYCAST_FLAGS,
-    BITS_PLEMISSIVE_EMIT_MASK,
+    BITS_PLEMISSIVE_EMIT_MASK, BITS_EXTERNREF_TRIGGER,
     _AXIS_DIRECTION6, _ROT_ORDER6, _VELOCITY_TYPE, _TRANSFORM_ROT_ORDER,
 )
 from .codec import _schema_size
@@ -62,7 +62,7 @@ PARENTOPTIONS_ATTR = Attribute(size=60, fields=[
     EnumVec3("relationRot", ENUM_TRACKING_ANGLE, label_zh="角度跟踪"),
     EnumVec3("relationScl", ENUM_TRACKING_POS, label_zh="缩放跟踪"),
     Bool("particleUseLocal", label_en="Follow Emitter", label_zh="跟随发射器"),
-    Bool("unknFlag1"),
+    Bool("invalidParticleScale", label_en="Ignore Emitter Size", label_zh="大小不随发射器"),
     Int("constRelease", label_zh="停止追踪帧数"),
     Int("constReleaseJitter", label_zh="停止追踪帧数抖动"),
     Int("jointNo", label_zh="绑定骨骼"),
@@ -85,15 +85,15 @@ EXTERN_SPAWN_ATTR = Attribute(size=72, fields=[
     Int("intervalFrameJitter", label_zh="批次间隔抖动（帧）"),
     Int("loopNum", label_zh="每轮批次数"),
     Int("loopNumJitter", label_zh="每轮批次数抖动"),
-    Int("spawnFrame", label_zh="生成总帧数"),  # 身份是假设：spawnFlags 的 UseSpawnFrame 位对应的参数
-    Int("spawnFrameJitter", label_zh="生成总帧数抖动"),
+    Int("spawnFrame", label_zh="生成时限（帧）"),  # 只在前 N 帧生成，由 spawnFlags 的 UseSpawnFrame 位开启
+    Int("spawnFrameJitter", label_zh="生成时限抖动（帧）"),
     Int("emitterDelayFrame", label_zh="发射器启动延迟（帧）"),  # 发射器首次生成前的一次性延迟
     Int("emitterDelayFrameJitter", label_zh="发射器启动延迟抖动（帧）"),
-    Int("spawnWaitFrame", label_zh="粒子生成延迟（帧）"),  # 粒子个体各自的生成延迟
-    Int("spawnWaitFrameJitter", label_zh="粒子生成延迟抖动（帧）"),
-    Int("emitterRepeatCount", label_zh="重复次数"),  # 取 0 时永不换生成位置
-    Int("altBurstInterval", label_zh="替代批次间隔（帧）"),  # 仅当 loopNum 取 1 时取代 intervalFrame
-    Int("altBurstIntervalJitter", label_zh="替代批次间隔抖动（帧）"),
+    Int("particleDelayFrame", label_zh="粒子延迟（帧）"),  # 粒子个体各自的出现延迟
+    Int("particleDelayFrameJitter", label_zh="粒子延迟抖动（帧）"),
+    Int("revivalLoop", label_zh="复活轮数"),  # 总轮数，0 = 无限
+    Int("revivalInterval", label_zh="复活间隔（帧）"),  # 一轮最后一批发出后到下一轮开始
+    Int("revivalIntervalJitter", label_zh="复活间隔抖动（帧）"),
     Bitmask("spawnFlags", BITS_SPAWN_FLAGS, strict=True, label_zh="生成标志位"),
 ])
 EXTERN_SPAWN_SCHEMA = EXTERN_SPAWN_ATTR.schema
@@ -106,19 +106,19 @@ SPAWN_SCHEMA = EXTERN_SPAWN_SCHEMA
 # ─────────────────────────────────────────────────────────────────────────────
 # Life
 # ─────────────────────────────────────────────────────────────────────────────
-# unknFrame/unknFrameJitter 的名字只是按邻近 duration/durationJitter 的配对惯例取的，
+# unknFrame/unknFrameJitter 的名字只是按邻近 keepFrame/keepFrameJitter 的配对惯例取的，
 # 未确认是帧数，不要按名字推断语义。
 
 LIFE_ATTR = Attribute(size=48, fields=[
     Int("typeFlag"),
-    Int("fadeInDuration", label_zh="淡入时长"),
-    Int("fadeInDurationJitter", label_zh="淡入时长抖动"),
-    Int("duration", label_zh="持续时间"),
-    Int("durationJitter", label_zh="持续时间抖动"),
+    Int("appearFrame", label_zh="淡入时长"),
+    Int("appearFrameJitter", label_zh="淡入时长抖动"),
+    Int("keepFrame", label_zh="持续时间"),
+    Int("keepFrameJitter", label_zh="持续时间抖动"),
     Int("unknFrame"),
     Int("unknFrameJitter"),
-    Int("fadeOutDuration", label_zh="淡出时长"),
-    Int("fadeOutDurationJitter", label_zh="淡出时长抖动"),
+    Int("vanishFrame", label_zh="淡出时长"),
+    Int("vanishFrameJitter", label_zh="淡出时长抖动"),
     Int("timeToDeath", label_zh="死亡时间"),
     Int("timeToDeathJitter", label_zh="死亡时间抖动"),
     Bool("indefiniteLifespan", label_zh="无限寿命"),
@@ -134,32 +134,29 @@ assert _schema_size(LIFE_SCHEMA) == 48, \
 
 SHADERSETTINGS_ATTR = Attribute(size=116, fields=[
     Int("typeFlag"),
-    Int("unknEnum1"),  # 不满足 section_length 的自描述长度公式，故不按段长度命名
+    Int("section_length", label_zh="段长度"),  # 不含末尾的 unknBitmask5_1，比块剩余长度少 4
     Int("spacer"),
-    Bool("unknFlag2"),
+    Bool("versionRelated", label_en="Version Related", label_zh="版本相关"),
     Float("depthBias", label_en="Depth Bias", label_zh="深度偏移"),
     Float("softParticleDistance", label_en="Soft Particle Distance", label_zh="软粒子距离"),
-    Int("unknBitmask3_0"),
-    # controlBitflag 是可混合位掩码而非枚举，保留原始整数编辑
-    Int("unknEnum3_1", label_zh="渲染层 / Billboard 模式"),
-    Int("controlBitflag", label_zh="控制位标志"),
-    Float("unkn4_0"),
-    Float("unkn4_1"),
-    Float("unkn4_2"),
-    Float("unkn4_3"),
-    Float("unkn4_4"),
-    Float("unkn4_5"),
-    Float("unkn4_6"),
+    Enum("particleLighting", ENUM_PARTICLE_LIGHTING, label_en="Particle Lighting", label_zh="粒子光照"),
+    Enum("drawMode", ENUM_DRAW_MODE, label_en="Draw Mode", label_zh="绘制模式"),
+    Enum("blendStateType", ENUM_BLEND_STATE, label_en="Blend State Type", label_zh="混合方式"),
+    Float("reflectance", label_en="Reflectance", label_zh="反射率"),
+    Float("transmittance", label_en="Transmittance", label_zh="透光率"),
+    Float("transmittanceJitter", label_en="Transmittance Jitter", label_zh="透光率抖动"),
+    Float("envLightFactor", label_en="Env Light Factor", label_zh="环境光系数"),
+    Float("envSaturation", label_en="Env Saturation", label_zh="环境光饱和度"),
+    Float("lightFactor", label_en="Light Factor", label_zh="直射光系数"),
+    Float("shadowFactor", label_en="Shadow Factor", label_zh="阴影系数"),
     Float("unkn4_7"),
 # presetId 是外部资源表的引用而非固定枚举，故保留原始 int，不建 Enum。
-    Int("presetId", label_zh="预设 ID"),
-    Float("unkn4_9"),
-    Float("unkn4_10"),
-    Float("unkn4_11"),
+    Int("presetId", label_en="Preset ID", label_zh="预设 ID"),
+    Raw("lightSamplingOffset", ('XYZ', 3), label_en="Light Sampling Offset", label_zh="光照取样偏移"),
     Float("unknFixed4_12"),
-    Float("unkn4_13"),
-    Int("unknBitmask4_14"),
-    Int("unkn4_15"),
+    Float("lightSamplingDistance", label_en="Light Sampling Distance", label_zh="光照取样距离"),
+    Enum("drawTarget", ENUM_DRAW_TARGET, label_en="Draw Target", label_zh="绘制目标"),
+    Int("drawPriority", label_en="Draw Priority", label_zh="绘制优先级"),
     Byte("objectInteractionFlag0", label_zh="物体交互标志0"),
     Byte("objectInteractionFlag1", label_zh="物体交互标志1"),
     Byte("objectInteractionFlag2", label_zh="物体交互标志2"),
@@ -168,7 +165,10 @@ SHADERSETTINGS_ATTR = Attribute(size=116, fields=[
     Bool("unknBool1", backing='B'),
     Bool("unknBool2", backing='B'),
     Bool("unknBool3", backing='B'),
-    Int("unknEnum5_0"),
+    Bool("lightSamplingRotateFix", backing='B', label_en="Light Sampling Rotate Fix", label_zh="取样偏移不随旋转"),
+    Byte("unknFixed5_0_1"),
+    Bool("unknFlag5_0_2", backing='B'),
+    Bool("unknFlag5_0_3", backing='B'),
     Int("unknBitmask5_1"),
 ])
 SHADERSETTINGS_SCHEMA = SHADERSETTINGS_ATTR.schema
@@ -270,26 +270,25 @@ EMITTERSHAPE3D_SCHEMA = EXTERN_EMITTERSHAPE3D_SCHEMA
 # 两阶段缩放：初始整体扩散（速度+加速度），之后逐轴缩放（X/Y/Z 各有速度/加速度/偏差）。
 EXTERN_SCALEANIM_ATTR = Attribute(size=76, fields=[
     Int("typeFlag"),
-    Float("initialScaleSpeed", label_zh="初始扩散速度"),
-    # Jitter 身份按 static/random 配对惯例推定，未经验证
-    Float("initialScaleSpeedJitter", label_zh="初始扩散速度抖动"),
+    Float("sizeScalarAdd", label_zh="整体缩放速度"),
+    Float("sizeScalarAddJitter", label_zh="整体缩放速度抖动"),
 
-    Float("initialScaleAccel", label_zh="初始扩散加速度"),
-    Float("initialScaleAccelJitter", label_zh="初始扩散加速度抖动"),
-    Float("scaleSpeedX", label_zh="X 缩放速度"),
-    Float("scaleSpeedXJitter", label_zh="X 缩放速度抖动"),
-    Float("scaleAccelX", label_zh="X 缩放加速度"),
-    Float("scaleAccelXJitter", label_zh="X 缩放加速度抖动"),
-    Float("scaleSpeedY", label_zh="Y 缩放速度"),
-    Float("scaleSpeedYJitter", label_zh="Y 缩放速度抖动"),
-    Float("scaleAccelY", label_zh="Y 缩放加速度"),
-    Float("scaleAccelYJitter", label_zh="Y 缩放加速度抖动"),
-    Float("scaleSpeedZ", label_zh="Z 缩放速度"),
-    Float("scaleSpeedZJitter", label_zh="Z 缩放速度抖动"),
-    Float("scaleAccelZ", label_zh="Z 缩放加速度"),
-    Float("scaleAccelZJitter", label_zh="Z 缩放加速度抖动"),
-    Int("animUpdateStart", label_zh="动画更新开始时间"),
-    Int("animUpdateStartJitter", label_zh="动画更新开始时间抖动"),
+    Float("sizeScalarAddCoef", label_zh="整体缩放速度系数"),
+    Float("sizeScalarAddCoefJitter", label_zh="整体缩放速度系数抖动"),
+    Float("sizeXAdd", label_zh="X 缩放速度"),
+    Float("sizeXAddJitter", label_zh="X 缩放速度抖动"),
+    Float("sizeXAddCoef", label_zh="X 缩放速度系数"),
+    Float("sizeXAddCoefJitter", label_zh="X 缩放速度系数抖动"),
+    Float("sizeYAdd", label_zh="Y 缩放速度"),
+    Float("sizeYAddJitter", label_zh="Y 缩放速度抖动"),
+    Float("sizeYAddCoef", label_zh="Y 缩放速度系数"),
+    Float("sizeYAddCoefJitter", label_zh="Y 缩放速度系数抖动"),
+    Float("sizeZAdd", label_zh="Z 缩放速度"),
+    Float("sizeZAddJitter", label_zh="Z 缩放速度抖动"),
+    Float("sizeZAddCoef", label_zh="Z 缩放速度系数"),
+    Float("sizeZAddCoefJitter", label_zh="Z 缩放速度系数抖动"),
+    Int("animUpdateStart", label_zh="缩放延迟"),
+    Int("animUpdateStartJitter", label_zh="缩放延迟抖动"),
 ])
 EXTERN_SCALEANIM_SCHEMA = EXTERN_SCALEANIM_ATTR.schema
 assert _schema_size(EXTERN_SCALEANIM_SCHEMA) == 76, \
@@ -364,11 +363,9 @@ RGBFIRE_SCHEMA = EXTERN_RGBFIRE_SCHEMA
 # ─────────────────────────────────────────────────────────────────────────────
 
 ROTATEANIM_ATTR = Attribute(size=80, fields=[
-    # 各位含义未知，按中性位掩码渲染；不要读作 XYZ 自旋轴掩码，与 spin_velocity 无对应。
-    Bitmask("spinAxisMask", BITS_ROTATEANIM_SPIN_FLAGS,
-            label_en="Spin Flags", label_zh="自旋标志位"),
-    # rotationModeMask 决定生效的是平面旋转组还是自旋速度组，以及是否随机正反向。
-    Enum("rotationModeMask", ENUM_ROTATION_MODE, label_zh="旋转模式"),
+    Int("typeFlag"),
+    # 第 1 位选组：开 = 自旋速度组，关 = 平面旋转组；第 0 位 = 随机正反向。
+    Bitmask("rotationModeMask", BITS_ROTATION_MODE, strict=True, label_zh="旋转模式"),
     Float("billboardRotation", label_zh="平面旋转"),
     Float("billboardRotationJitter", label_zh="平面旋转抖动"),  # 是 billboardRotation 的 random 分量
     Raw("spin_velocity", ('XYZ', 0), label_zh="自旋速度"),
@@ -393,7 +390,7 @@ assert _schema_size(ROTATEANIM_SCHEMA) == 80, \
 # ─────────────────────────────────────────────────────────────────────────────
 
 ALPHACORRECTION_ATTR = Attribute(size=20, fields=[
-    Int("unkn0"),
+    Int("typeFlag"),
     Float("lowPass", label_zh="低通阈值"),  # 硬阈值裁切：低于此值的 alpha 直接归 0，取 0 表示不裁切
     Float("contrast_gamma", label_zh="对比度/伽马修正"),  # 越大则低/中 alpha 越快变透明，高 alpha 核心保留；无上限
     Float("unkn3"),
@@ -405,7 +402,7 @@ assert _schema_size(ALPHACORRECTION_SCHEMA) == 20, \
 
 
 LUMINANCEBLEED_ATTR = Attribute(size=16, fields=[
-    Int("unkn0"),
+    Int("typeFlag"),  # 官方文件里恒为未初始化的 0xCDCDCDCD
     Float("bleed"),
     Float("colorScaler"),
     Float("texelScaler"),
@@ -421,8 +418,9 @@ assert _schema_size(LUMINANCEBLEED_SCHEMA) == 16, \
 
 REFRACTION_ATTR = Attribute(size=12, fields=[
     Int("typeFlag"),
-    Enum("pixelNormalOffset", ENUM_REFRACTION_OFFSET, label_zh="像素法线偏移"),
-    Float("seeThroughBlend", label_zh="透视混合系数"),
+    Enum("distortionType", ENUM_DISTORTION_TYPE, label_en="Distortion Type",
+         label_zh="畸变方式"),
+    Float("alphaBlend", label_en="Alpha Blend", label_zh="Alpha 混合"),
 ])
 REFRACTION_SCHEMA = REFRACTION_ATTR.schema
 assert _schema_size(REFRACTION_SCHEMA) == 12, \
@@ -456,8 +454,8 @@ assert _schema_size(NOISE_SCHEMA) == 44, \
 # ─────────────────────────────────────────────────────────────────────────────
 
 GUIDE_ATTR = Attribute(size=112, fields=[
-    Float("initialPosition", label_zh="初始位置"),
-    Int("initialPositionJitter", label_zh="初始位置抖动"),
+    Int("typeFlag"),  # 原按 float 解读的 initialPosition，官方文件里恒为 0
+    Int("unkn1"),  # 游戏不读取，加载后恒为 1
     Float("speed", label_zh="初速度"),
     Float("speedJitter", label_zh="初速度偏差"),
     Float("accel", label_zh="加速度"),
@@ -529,7 +527,7 @@ assert _schema_size(PLEMISSIVE_SCHEMA) == 76, \
 
 PARENTEMISSIVE_ATTR = Attribute(size=72, fields=[
     Int("typeFlag"),
-    Int("unknEnum1"),
+    Int("priority", label_zh="优先级"),
     Float("blend", label_zh="混合"),
     Int("correctColorNo", label_zh="EPV 颜色修正槽位"),  # EPV 槽位覆盖
     Raw("emissive", ('XYZ', 2), label_zh="自发光颜色"),
@@ -537,13 +535,13 @@ PARENTEMISSIVE_ATTR = Attribute(size=72, fields=[
     Float("rimWidth", label_zh="边缘光宽度"),
     Float("rimPower", label_zh="边缘光强度"),
     Float("rimAlpha", label_zh="边缘光透明度"),
-    Int("unknEnum4"),
+    Bitmask("emitMaskFlags", BITS_PLEMISSIVE_EMIT_MASK, strict=True, label_zh="发光遮罩标志"),
     Float("mask0", label_zh="遮罩阈值 0"),  # 身份证据较弱
     Float("mask1", label_zh="遮罩阈值 1"),  # 身份证据较弱
     Float("unkn7_2"),
     Float("unknFixed8_0"),
-    Float("unkn8_1"),
-    Float("unkn8_2"),
+    Float("addMask0"),
+    Float("addMask1"),
     Float("unknFixed8_3"),
     Float("unknFixed8_4"),
 ])
@@ -630,7 +628,7 @@ assert _schema_size(PTCOLLISION_SCHEMA) == 112, \
 # ─────────────────────────────────────────────────────────────────────────────
 
 RANDOMFIX_ATTR = Attribute(size=40, fields=[
-    Int("useRandomSeedTableCount", label_zh="种子表使用次数"),
+    Int("typeFlag"),
     Int("randomSeedTable0", label_zh="随机种子表 0"),
     Int("randomSeedTable1", label_zh="随机种子表 1"),
     Int("randomSeedTable2", label_zh="随机种子表 2"),
@@ -667,7 +665,8 @@ assert _schema_size(DUMMY_SCHEMA) == 9, \
 EXTERNREFERENCE_ATTR = Attribute(size=36, fields=[
     Int("typeFlag"),
     Int("referenceIndex", label_zh="Extern 引用"),
-    Enum("trigger_condition", ENUM_EXTERNREF_TRIGGER, label_zh="触发条件"),
+    Bitmask("trigger_condition", BITS_EXTERNREF_TRIGGER, strict=True, gate_first=True,
+            label_zh="触发条件"),
     Int("index0", label_zh="索引 0"),
     Int("index1", label_zh="索引 1"),
     Float("lerp", label_zh="插值系数"),
@@ -690,7 +689,8 @@ PTLIFE_ATTR = Attribute(size=20, fields=[
     Enum("status", ENUM_PTLIFE_STATUS, backing='h', label_en="Trigger On", label_zh="触发条件"),
     Short("unknEnum3"),
     Short("relationIndex", label_zh="关联 Play"),
-    Short("unknEnum5"),
+    # -1 时 relationIndex 不生效
+    Enum("useRelation", ENUM_PTLIFE_RELATION, backing='h', label_en="Relation", label_zh="关联开关"),
     # unknFrame0/1 及其 Jitter 的名字按配对惯例取的，未确认是帧数，不要按名字推断语义。
     Short("unknFrame0"),
     Short("unknFrame0Jitter"),
@@ -706,17 +706,15 @@ assert _schema_size(PTLIFE_SCHEMA) == 20, \
 # EmitterBoundary
 # ─────────────────────────────────────────────────────────────────────────────
 
+# 与 UnitBoundary 同构：两者各 float 随 boundaryType 取用的模式一致，
+# 但文件内的 UnitBoundary 不是 EmitterBoundary 的汇总，各自独立填值。
 EMITTERBOUNDARY_ATTR = Attribute(size=40, fields=[
     Int("typeFlag"),
-    Int("unknEnum0_1"),
-    Float("unkn1_0"),
-    Float("unkn1_1"),
-    Float("unkn1_2"),
-    Float("unkn1_3"),
-    Float("unkn1_4"),
-    Float("unkn1_5"),
-    Float("unkn1_6"),
-    Float("unkn1_7"),
+    Enum("boundaryType", ENUM_UNITBOUNDARY_TYPE, label_zh="边界类型?"),
+    Float("radius", label_zh="半径?"),
+    Raw("boundaryMin", ('XYZ', 3), label_zh="边界最小角?"),
+    Raw("boundaryMax", ('XYZ', 3), label_zh="边界最大角?"),
+    Float("radius2", label_zh="次级半径?"),
 ])
 EMITTERBOUNDARY_SCHEMA = EMITTERBOUNDARY_ATTR.schema
 assert _schema_size(EMITTERBOUNDARY_SCHEMA) == 40, \
@@ -762,8 +760,8 @@ BLINK_ATTR = Attribute(size=52, fields=[
     Int("typeFlag"),
     Int("section_length", label_zh="段长度"),
     Float("unkn1_0"),  # 低字节是 bool，其余三字节是保留填充
-    Float("minRate", label_zh="最小速率"),
-    Float("maxRate", label_zh="最大速率"),
+    Float("minAlphaRate", label_zh="最小透明度强度"),
+    Float("maxAlphaRate", label_zh="最大透明度强度"),
     Float("lowFrequency", label_zh="低频"),
     Float("lowFrequencyJitter", label_zh="低频抖动"),
     Float("lowFrequencyWidth", label_zh="低频振幅"),
@@ -836,14 +834,14 @@ HOMING_ATTR = Attribute(size=52, fields=[
     Int("section_length", label_zh="段长度"),
     Int("spacer"),
     Float("turnRate", label_zh="转向速率"),  # 单位为度/秒
-    Float("initialSpeed", label_zh="起始速度"),
-    Float("targetSpeed", label_zh="终速度"),
-    Float("forceFieldSpeedScale", label_zh="力场速度倍率"),
+    Float("acceleration", label_zh="加速度"),  # 每秒增加的速度
+    Float("maxSpeed", label_zh="最大速度"),
+    Float("forceFieldSpeedScale", label_zh="作用场速度倍率"),
     Float("vanishRadius", label_zh="消失半径"),
-    Float("forceFieldRadius", label_zh="力场半径"),
+    Float("forceFieldRadius", label_zh="作用场半径"),
     Enum("homingTarget", ENUM_HOMING_TARGET, label_zh="归航目标"),
     Enum("vanishMode", ENUM_HOMING_VANISH, label_zh="消失模式"),
-    Enum("forceFieldMode", ENUM_HOMING_FORCEFIELD, label_zh="力场模式"),
+    Enum("forceFieldMode", ENUM_HOMING_FORCEFIELD, label_zh="作用场模式"),
     Int("unknownEnum1"),
 ])
 HOMING_SCHEMA = HOMING_ATTR.schema
@@ -905,9 +903,8 @@ assert _schema_size(SHOVEL_SCHEMA) == 70, \
 # ─────────────────────────────────────────────────────────────────────────────
 
 UVCONTROL_ATTR = Attribute(size=236, fields=[
+    Int("typeFlag"),
     # uv1 Material_Animation_Data
-    # 形态像位掩码但各位含义未确认，保持整数不拆位。
-    Int("uv1_unknFlag", label_zh="UV1 未知标志"),
     Raw("uv1_offset", ('f', 4), label_zh="UV1 初始位置"),
     Raw("uv1_offsetAdd", ('f', 4), label_zh="UV1 速度"),
     Raw("uv1_offsetCoef", ('f', 4), label_zh="UV1 加速度"),
@@ -924,14 +921,14 @@ UVCONTROL_ATTR = Attribute(size=236, fields=[
     Raw("uv2_scaleCoef", ('f', 4), label_zh="UV2 缩放加速度"),
     # flowmap 组，与 RIBBON / BILLBOARD3D / PLANE 等同款
     Bool("enableFlowmap", label_zh="启用流动贴图"),
-    Float("flowmapSpeed", label_zh="流动贴图速度"),
-    Float("flowmapSpeedJitter", label_zh="流动贴图速度抖动"),
-    Float("flowmapSpeedCoef", label_zh="流动贴图加速度"),
-    Float("flowmapSpeedCoefJitter", label_zh="流动贴图加速度抖动"),
-    Float("flowmapStrength", label_zh="流动贴图强度"),
-    Float("flowmapStrengthJitter", label_zh="流动贴图强度抖动"),
-    Float("flowmapStrengthCoef", label_zh="流动贴图强度加速度"),
-    Float("flowmapStrengthCoefJitter", label_zh="流动贴图强度加速度抖动"),
+    Float("flowSpeed", label_zh="流动贴图速度"),
+    Float("flowSpeedJitter", label_zh="流动贴图速度抖动"),
+    Float("flowSpeedCoef", label_zh="流动贴图加速度"),
+    Float("flowSpeedCoefJitter", label_zh="流动贴图加速度抖动"),
+    Float("flowStrength", label_zh="流动贴图强度"),
+    Float("flowStrengthJitter", label_zh="流动贴图强度抖动"),
+    Float("flowStrengthCoef", label_zh="流动贴图强度加速度"),
+    Float("flowStrengthCoefJitter", label_zh="流动贴图强度加速度抖动"),
 ])
 UVCONTROL_SCHEMA = UVCONTROL_ATTR.schema
 assert _schema_size(UVCONTROL_SCHEMA) == 236, \
@@ -994,19 +991,14 @@ PATHCHAIN_ATTR = Attribute(size=77, fields=[
     Int("unkn1"),
     Float("unkn2"),
     Int("unknEnum3"),
-    Float("unkn4_0"),
-    Float("unknFixed4_1"),
-    Float("unkn4_2"),
-    Float("unknFixed4_3"),
-    Float("unkn4_4"),
-    Float("unknFixed4_5"),
-    Int("unknBitmask5_0"),
-    Float("unkn5_1"),
-    Float("unkn5_2"),
-    Float("unkn5_3"),
-    Int("unknFixed5_4"),
-    Float("unkn5_5"),
-    Int("unknFixed5_6"),
+    Raw("unkn4", ('XYZ', 0)),
+    Enum("baseAxis", _AXIS_DIRECTION6, label_zh="基准轴?"),
+    Float("rotationX", label_zh="X 旋转?"),
+    Float("rotationXJitter", label_zh="X 旋转抖动?"),
+    Float("rotationY", label_zh="Y 旋转?"),
+    Float("rotationYJitter", label_zh="Y 旋转抖动?"),
+    Float("rotationZ", label_zh="Z 旋转?"),
+    Float("rotationZJitter", label_zh="Z 旋转抖动?"),
     Int("unknEnum5_7"),
     Bool("unknFlag6", backing='b'),
 ])

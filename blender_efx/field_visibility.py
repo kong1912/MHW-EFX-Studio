@@ -9,12 +9,12 @@ def _eq0(v): return v == 0
 def _eq1(v): return v == 1
 def _eq2(v): return v == 2
 def _eq3(v): return v == 3
-def _in01(v): return v in (0, 1)
-def _in23(v): return v in (2, 3)
 def _in24(v): return v in (2, 4)
 def _truthy(v): return v != 0
 def _bit0(v): return bool(v & 0x1)
 def _bit1(v): return bool(v & 0x2)
+def _nbit1(v): return not (v & 0x2)
+def _bit2(v): return bool(v & 0x4)
 def _bit5(v): return bool(v & 0x20)
 
 
@@ -23,6 +23,12 @@ def _shape3d(*allowed):
     allowed_set = set(allowed)
     return lambda v: v in allowed_set or v >= 3
 
+
+#: 流动贴图组中由总开关控制显示的字段
+_FLOW_FIELDS = ("flowmapPath",
+                "flowSpeed", "flowSpeedJitter", "flowSpeedCoef", "flowSpeedCoefJitter",
+                "flowStrength", "flowStrengthJitter",
+                "flowStrengthCoef", "flowStrengthCoefJitter")
 
 # 规则可写成单个 (mode_field, pred)，或多个条件组成的列表（全部满足才显示）
 _RIBBON_CHAIN = ("ribbonMode", _eq2)
@@ -62,14 +68,14 @@ FIELD_VISIBILITY = {
         "uv2_scale":            ("uv2_enable", _truthy),
         "uv2_scaleAdd":       ("uv2_enable", _truthy),
         "uv2_scaleCoef":("uv2_enable", _truthy),
-        "flowmapSpeed":              ("enableFlowmap", _truthy),
-        "flowmapSpeedJitter":        ("enableFlowmap", _truthy),
-        "flowmapSpeedCoef":          ("enableFlowmap", _truthy),
-        "flowmapSpeedCoefJitter":    ("enableFlowmap", _truthy),
-        "flowmapStrength":           ("enableFlowmap", _truthy),
-        "flowmapStrengthJitter":     ("enableFlowmap", _truthy),
-        "flowmapStrengthCoef":       ("enableFlowmap", _truthy),
-        "flowmapStrengthCoefJitter": ("enableFlowmap", _truthy),
+        "flowSpeed":               ("enableFlowmap", _truthy),
+        "flowSpeedJitter":         ("enableFlowmap", _truthy),
+        "flowSpeedCoef":           ("enableFlowmap", _truthy),
+        "flowSpeedCoefJitter":     ("enableFlowmap", _truthy),
+        "flowStrength":            ("enableFlowmap", _truthy),
+        "flowStrengthJitter":      ("enableFlowmap", _truthy),
+        "flowStrengthCoef":        ("enableFlowmap", _truthy),
+        "flowStrengthCoefJitter":  ("enableFlowmap", _truthy),
     },
     "TRANSFORM3D": {
         "translation_velocity":          ("enableVelocityBitflag", _bit0),
@@ -93,38 +99,42 @@ FIELD_VISIBILITY = {
         "radiusOrigin":             ("shapeType", _shape3d(2)),
     },
     "ROTATEANIM": {
-        "billboardRotation":            ("rotationModeMask", _in01),
-        "billboardRotationJitter":      ("rotationModeMask", _in01),
-        "billboardRotationCoef":       ("rotationModeMask", _in01),
-        "billboardRotationCoefJitter": ("rotationModeMask", _in01),
-        "spinSpeedCoefX":            ("rotationModeMask", _in23),
-        "spinSpeedCoefXJitter":      ("rotationModeMask", _in23),
-        "spinSpeedCoefY":            ("rotationModeMask", _in23),
-        "spinSpeedCoefYJitter":      ("rotationModeMask", _in23),
-        "spinSpeedCoefZ":            ("rotationModeMask", _in23),
-        "spinSpeedCoefZJitter":      ("rotationModeMask", _in23),
-        "spin_velocity":             ("rotationModeMask", _in23),
+        "billboardRotation":            ("rotationModeMask", _nbit1),
+        "billboardRotationJitter":      ("rotationModeMask", _nbit1),
+        "billboardRotationCoef":       ("rotationModeMask", _nbit1),
+        "billboardRotationCoefJitter": ("rotationModeMask", _nbit1),
+        "spinSpeedCoefX":            ("rotationModeMask", _bit1),
+        "spinSpeedCoefXJitter":      ("rotationModeMask", _bit1),
+        "spinSpeedCoefY":            ("rotationModeMask", _bit1),
+        "spinSpeedCoefYJitter":      ("rotationModeMask", _bit1),
+        "spinSpeedCoefZ":            ("rotationModeMask", _bit1),
+        "spinSpeedCoefZJitter":      ("rotationModeMask", _bit1),
+        "spin_velocity":             ("rotationModeMask", _bit1),
     },
     "SPAWN": {
         "spawnFrame":       ("spawnFlags", _bit5),
         "spawnFrameJitter": ("spawnFlags", _bit5),
     },
     "RIBBON": {
+        "stretchMaxLength":           ("stretchFromSpawn", _truthy),
+        "stretchMaxLengthJitter":     ("stretchFromSpawn", _truthy),
+        "stretchResetDistance":       ("stretchFromSpawn", _truthy),
+        "stretchResetDistanceJitter": ("stretchFromSpawn", _truthy),
         "colorRange":              ("useColorRange", _truthy),
         "epvcolor_1":              ("useColorRange", _truthy),
         "brightness":              ("blendMode", _truthy),
         "brightnessJitter":        ("blendMode", _truthy),
         "flowmapPath":             ("enableFlowmap", _truthy),
-        "flowmapSpeed":            ("enableFlowmap", _truthy),
-        "flowmapSpeedJitter":      ("enableFlowmap", _truthy),
-        "flowmapSpeedCoef":        ("enableFlowmap", _truthy),
-        "flowmapSpeedCoefJitter":  ("enableFlowmap", _truthy),
-        "flowmapStrength":         ("enableFlowmap", _truthy),
-        "flowmapStrengthJitter":   ("enableFlowmap", _truthy),
-        "flowmapStrengthCoef":     ("enableFlowmap", _truthy),
-        "flowmapStrengthCoefJitter": ("enableFlowmap", _truthy),
-        "flowmapPlayOnce":         ("enableFlowmap", _truthy),
-        "flowmapReverse":          ("enableFlowmap", _truthy),
+        "flowSpeed":               ("enableFlowmap", _truthy),
+        "flowSpeedJitter":         ("enableFlowmap", _truthy),
+        "flowSpeedCoef":           ("enableFlowmap", _truthy),
+        "flowSpeedCoefJitter":     ("enableFlowmap", _truthy),
+        "flowStrength":            ("enableFlowmap", _truthy),
+        "flowStrengthJitter":      ("enableFlowmap", _truthy),
+        "flowStrengthCoef":        ("enableFlowmap", _truthy),
+        "flowStrengthCoefJitter":  ("enableFlowmap", _truthy),
+        "flowOnce":                ("enableFlowmap", _truthy),
+        "flowReverse":             ("enableFlowmap", _truthy),
         "base_fade_length":        ("enableFadeLength", _truthy),
         "tip_fade_length":         ("enableFadeLength", _truthy),
         "uvScaleLength":           ("uvScaleMode", _truthy),
@@ -160,43 +170,37 @@ FIELD_VISIBILITY = {
         "emissionStrength":        ("useEmission", _truthy),
         "emissionStrengthJitter":  ("useEmission", _truthy),
         "flowmapPath":             ("enableFlowmap", _truthy),
-        "flowmapSpeed":            ("enableFlowmap", _truthy),
-        "flowmapSpeedJitter":      ("enableFlowmap", _truthy),
-        "flowmapSpeedCoef":        ("enableFlowmap", _truthy),
-        "flowmapSpeedCoefJitter":  ("enableFlowmap", _truthy),
-        "flowmapStrength":         ("enableFlowmap", _truthy),
-        "flowmapStrengthJitter":   ("enableFlowmap", _truthy),
-        "flowmapStrengthCoef":     ("enableFlowmap", _truthy),
-        "flowmapStrengthCoefJitter": ("enableFlowmap", _truthy),
+        "flowSpeed":               ("enableFlowmap", _truthy),
+        "flowSpeedJitter":         ("enableFlowmap", _truthy),
+        "flowSpeedCoef":           ("enableFlowmap", _truthy),
+        "flowSpeedCoefJitter":     ("enableFlowmap", _truthy),
+        "flowStrength":            ("enableFlowmap", _truthy),
+        "flowStrengthJitter":      ("enableFlowmap", _truthy),
+        "flowStrengthCoef":        ("enableFlowmap", _truthy),
+        "flowStrengthCoefJitter":  ("enableFlowmap", _truthy),
     },
     "LIGHTNING": {
+        "colorRange":              ("useColorRange", _truthy),
+        "brightness":              ("blendMode", _truthy),
+        "brightnessJitter":        ("blendMode", _truthy),
         "flowmapPath":             ("enableFlowmap", _truthy),
-        "flowmapSpeed":            ("enableFlowmap", _truthy),
-        "flowmapSpeedJitter":      ("enableFlowmap", _truthy),
-        "flowmapSpeedCoef":        ("enableFlowmap", _truthy),
-        "flowmapSpeedCoefJitter":  ("enableFlowmap", _truthy),
-        "flowmapStrength":         ("enableFlowmap", _truthy),
-        "flowmapStrengthJitter":   ("enableFlowmap", _truthy),
-        "flowmapStrengthCoef":     ("enableFlowmap", _truthy),
-        "flowmapStrengthCoefJitter": ("enableFlowmap", _truthy),
+        "flowSpeed":               ("enableFlowmap", _truthy),
+        "flowSpeedJitter":         ("enableFlowmap", _truthy),
+        "flowSpeedCoef":           ("enableFlowmap", _truthy),
+        "flowSpeedCoefJitter":     ("enableFlowmap", _truthy),
+        "flowStrength":            ("enableFlowmap", _truthy),
+        "flowStrengthJitter":      ("enableFlowmap", _truthy),
+        "flowStrengthCoef":        ("enableFlowmap", _truthy),
+        "flowStrengthCoefJitter":  ("enableFlowmap", _truthy),
     },
-    "BILLBOARD3D": {
-        "colorRange":              ("useColorRange", _truthy),
-        "colorRangeCorrectColorNo": ("useColorRange", _truthy),
-        "brightness":              ("blendMode", _truthy),
-        "brightnessJitter":        ("blendMode", _truthy),
-    },
-    "BILLBOARD2D": {
-        "colorRange":              ("useColorRange", _truthy),
-        "colorRangeCorrectColorNo": ("useColorRange", _truthy),
-        "brightness":              ("blendMode", _truthy),
-        "brightnessJitter":        ("blendMode", _truthy),
-    },
-    "PLANE": {
-        "colorRange":              ("useColorRange", _truthy),
-        "colorRangeCorrectColorNo": ("useColorRange", _truthy),
-        "brightness":              ("blendMode", _truthy),
-        "brightnessJitter":        ("blendMode", _truthy),
+    **{
+        # 这三类的流动贴图开关是 applicationRule 的 0x04 位
+        _t: {"colorRange":               ("useColorRange", _truthy),
+             "colorRangeCorrectColorNo": ("useColorRange", _truthy),
+             "brightness":               ("blendMode", _truthy),
+             "brightnessJitter":         ("blendMode", _truthy),
+             **{_f: ("applicationRule", _bit2) for _f in _FLOW_FIELDS}}
+        for _t in ("BILLBOARD3D", "BILLBOARD2D", "PLANE")
     },
     "MESH": {
         "colorRange":            ("useColorRange", _truthy),
@@ -250,14 +254,24 @@ FIELD_VISIBILITY = {
 }
 
 
+#: 置灰规则：格式同 FIELD_VISIBILITY，条件不满足时字段仍显示、可编辑，只是画成灰色。
+#: 用于「当前不生效但用户需要看到」的字段；隐藏与置灰同时命中时以隐藏为准。
+FIELD_DIM = {
+    # 选择组里没勾的种子表不参与抽取
+    "RANDOMFIX": {
+        "randomSeedTable%d" % _k: ("tableSelectionGroup", (lambda v, _b=1 << _k: bool(v & _b)))
+        for _k in range(8)
+    },
+}
+
+
 def rule_conditions(rule):
     """把单条规则统一成 [(mode_field, pred), ...]。"""
     return list(rule) if isinstance(rule, list) else [rule]
 
 
-def field_hidden(type_name, ori_name, get_value) -> bool:
-    """该字段当前是否应隐藏（据其模式字段的当前值）。get_value(field_name)->int|None。"""
-    rules = FIELD_VISIBILITY.get(type_name)
+def _rule_fails(table, type_name, ori_name, get_value) -> bool:
+    rules = table.get(type_name)
     if not rules:
         return False
     r = rules.get(ori_name)
@@ -273,3 +287,13 @@ def field_hidden(type_name, ori_name, get_value) -> bool:
         except Exception:
             continue
     return False
+
+
+def field_hidden(type_name, ori_name, get_value) -> bool:
+    """该字段当前是否应隐藏（据其模式字段的当前值）。get_value(field_name)->int|None。"""
+    return _rule_fails(FIELD_VISIBILITY, type_name, ori_name, get_value)
+
+
+def field_dimmed(type_name, ori_name, get_value) -> bool:
+    """该字段当前是否应置灰。读不到模式值时不置灰。"""
+    return _rule_fails(FIELD_DIM, type_name, ori_name, get_value)

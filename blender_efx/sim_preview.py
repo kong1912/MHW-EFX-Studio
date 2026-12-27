@@ -199,53 +199,28 @@ def _config_from_scene(scene):
 
     return SimConfig(
         seed=int(getattr(scene, "efx_sim_seed", 0)),
-        jitter_mode=getattr(scene, "efx_sim_jitter_mode", "onesided"),
         a0_sample=getattr(scene, "efx_sim_a0_sample", "spawn"),
-        timl_mode=getattr(scene, "efx_sim_timl_mode", "replace"),
         timl_interp=getattr(scene, "efx_sim_timl_interp", "native"),
-        life_model=getattr(scene, "efx_sim_life_model", "sum"),
         age_during_delay=bool(getattr(scene, "efx_sim_age_during_delay", False)),
-        es3d_range_mode=getattr(scene, "efx_sim_es3d_range", "shell"),
         rot_order_applied=getattr(scene, "efx_sim_rot_order", "forward"),
-        ribbon_length_mode=getattr(scene, "efx_sim_ribbon_length", "frames"),
         parent_release_clock=getattr(scene, "efx_sim_parent_clock", "particle_age"),
-        color_range_mode=getattr(scene, "efx_sim_color_range", "channel"),
-        t3d_velocity_unit=getattr(scene, "efx_sim_t3d_vel_unit", "per_second"),
         spawn_interval_jitter=getattr(scene, "efx_sim_spawn_jitter", "per_burst"),
-        t3d_rotation_sign=getattr(scene, "efx_sim_t3d_rot_sign", "raw"),
-        rgb_tint_mode=getattr(scene, "efx_sim_rgb_tint", "weighted"),
         uvs_speed_unit=getattr(scene, "efx_sim_uvs_speed_unit", "per_frame"),
         uvs_once_span=getattr(scene, "efx_sim_uvs_once_span", "to_end"),
         uvs_start_wrap=getattr(scene, "efx_sim_uvs_start_wrap", "wrap"),
         uvs_grid_h=int(getattr(scene, "efx_sim_uvs_grid", (8, 8))[0]),
         uvs_grid_v=int(getattr(scene, "efx_sim_uvs_grid", (8, 8))[1]),
-        flowmap_speed_unit=getattr(scene, "efx_sim_flowmap_speed_unit", "per_second"),
-        flowmap_phase=getattr(scene, "efx_sim_flowmap_phase", "cycle"),
-        oscillator_freq_unit=getattr(scene, "efx_sim_oscillator_freq_unit", "hz"),
         blink_phase=getattr(scene, "efx_sim_blink_phase", "zero"),
         fade_depth_metric=getattr(scene, "efx_sim_fade_depth_metric", "view_depth"),
         fade_cone_mode=getattr(scene, "efx_sim_fade_cone_mode", "outer"),
         ribbon_subdiv_max=int(getattr(scene, "efx_sim_ribbon_subdiv_max", 0)),
-        ribbon_rigid_dir=getattr(scene, "efx_sim_ribbon_rigid_dir", "parent"),
         ribbon_gravity_scale=float(getattr(scene, "efx_sim_ribbon_gravity_scale", 1.0)),
         ribbon_trail_time_frames=float(
             getattr(scene, "efx_sim_ribbon_trail_time_frames", 0.42)),
-        homing_compose=getattr(scene, "efx_sim_homing_compose", "pursuit"),
-        homing_orbit_axial_falloff=float(
-            getattr(scene, "efx_sim_homing_axial_falloff", 0.0)),
-        homing_orbit_retarget=getattr(scene, "efx_sim_homing_retarget",
-                                      "once"),
         homing_orbit_lateral_tilt=float(
             getattr(scene, "efx_sim_homing_lateral_tilt", 0.0)),
-        homing_orbit_axis_update=getattr(scene, "efx_sim_homing_axis_update",
-                                         "frozen"),
-        homing_ff_scale_mode=getattr(scene, "efx_sim_homing_ff_scale",
-                                     "balanced"),
         homing_ff_recover_frames=float(
             getattr(scene, "efx_sim_homing_ff_recover", 48.0)),
-        homing_speed_converge=getattr(scene, "efx_sim_homing_converge", "linear"),
-        homing_speed_ramp_turns=float(
-            getattr(scene, "efx_sim_homing_ramp_turns", 4.0)),
         **_budget_kw(scene))
 
 
@@ -271,9 +246,10 @@ def build_simulator(entry_obj, scene, out=None):
     resources, uvs_info = _uvs_state(entry_obj)
     if out is not None:
         out["uvs"] = uvs_info
+    cfg = _config_from_scene(scene)
+    cfg.ground_y = _ground_y(_entry_matrix_rows(entry_obj))
     try:
-        sim = Simulator(blocks, _entry_timl_bytes(entry_obj),
-                        _config_from_scene(scene), resources)
+        sim = Simulator(blocks, _entry_timl_bytes(entry_obj), cfg, resources)
     except Exception as exc:
         _P["error"] = str(exc)
         return None
@@ -295,38 +271,6 @@ def _uvs_image_name(entry_obj):
 
 #: MATERIAL 游戏路径到已载入图像名的缓存。
 _MAT_TEX_CACHE = {}
-
-
-#: 图像名到 alpha 通道是否可用的缓存。
-_TEX_ALPHA_USABLE = {}
-
-
-def _texture_alpha_is_usable(name):
-    """判断图像 alpha 是否含可用遮罩内容，并缓存读取结果。"""
-    if not name:
-        return True
-    got = _TEX_ALPHA_USABLE.get(name)
-    if got is not None:
-        return got
-    img = bpy.data.images.get(name)
-    if img is None:
-        return True
-    usable = True
-    try:
-        import numpy
-        w, h = img.size
-        n = w * h * 4
-        if n > 0 and int(getattr(img, "depth", 32)) >= 32:
-            buf = numpy.empty(n, dtype="f4")
-            img.pixels.foreach_get(buf)
-            a = buf[3::4]
-            usable = float((a < 0.5).mean()) > 0.001
-        else:
-            usable = False
-    except Exception:
-        usable = int(getattr(img, "depth", 32)) >= 32
-    _TEX_ALPHA_USABLE[name] = usable
-    return usable
 
 
 def _clear_flow_cache():
@@ -367,6 +311,40 @@ def _material_tex_paths(attr_objs):
     return out
 
 
+def _material_params(attr_objs):
+    """MATERIAL 覆盖的着色器参数：参数名 → 值，按所属 shader 的参数表解码；同名取首个。"""
+    from ..efx_format.hashes import MATERIAL
+    from ..efx_format.material.params import param_name_type
+    from ..efx_format.material.edit import get_param_value
+
+    out = {}
+    for blk in attr_objs:
+        pair = _block_fields(blk)
+        if pair is None or pair[0] != MATERIAL:
+            continue
+        for block in (pair[1].get("blocks") or ()):
+            shader = int(block.get("mat_shader", 0) or 0)
+            for st in (block.get("sets") or ()):
+                try:
+                    if int(st.get("type", 0)) == 128:
+                        continue
+                    nt = param_name_type(shader, int(st.get("t", 0)))
+                    if not nt or nt[0] in out:
+                        continue
+                    value = get_param_value(st, nt[1])
+                except Exception:
+                    continue
+                if value is not None:
+                    out[nt[0]] = value
+    return out
+
+
+#: MATERIAL 参数中会覆盖网格绘制的几项
+_MESH_PARAM_KEYS = ("fVertexAlpha", "fDotOpacity", "fDotOpacityFactor", "bDotInverse",
+                    "bUseUVPrimaryAM", "fFlowStrength", "fSecondaryFlowStrength",
+                    "fFlowSpeed", "fFlowSpeedSecondary")
+
+
 def _material_image_name(entry_obj, attr_objs, slot, chunk_root):
     """解析并载入 MATERIAL 槽贴图；调用方应仅在构建 track 时调用。"""
     paths = _material_tex_paths(attr_objs)
@@ -374,12 +352,15 @@ def _material_image_name(entry_obj, attr_objs, slot, chunk_root):
 
 
 def _game_tex_image(entry_obj, rel, chunk_root, cache):
-    """游戏相对路径的 .tex → 已载入的图名；取不到返回 ""。失败也缓存，避免重复解析路径。"""
+    """游戏相对路径的 .tex → 已载入的图名；取不到返回 ""。
+
+    只缓存成功的结果：贴图可能在导入后才补进目录，图像也可能被删除（如重新导入）。
+    """
     if not rel:
         return ""
     cached = cache.get(rel)
-    if cached is not None:
-        return cached if cached in bpy.data.images else ""
+    if cached and cached in bpy.data.images:
+        return cached
     try:
         from . import uvs_link as _ul
     except Exception:
@@ -397,7 +378,8 @@ def _game_tex_image(entry_obj, rel, chunk_root, cache):
                 name = img.name
     except Exception:
         name = ""
-    cache[rel] = name
+    if name:
+        cache[rel] = name
     return name
 
 
@@ -407,15 +389,18 @@ _FLOW_TEX_CACHE = {}
 
 def _flowmap_path(attr_objs):
     """返回启用的渲染体 flowmap 路径；未设置启用位时忽略路径。"""
-    from ..efx_format.hashes import BILLBOARD3D, BILLBOARD2D, PLANE
+    from ..efx_format.hashes import BILLBOARD3D, BILLBOARD2D, PLANE, RIBBONBLADE
     from ..efx_format.sim.behaviors._flowmap import BIT_ENABLE
 
     for blk in attr_objs:
         pair = _block_fields(blk)
-        if pair is None or pair[0] not in (BILLBOARD3D, BILLBOARD2D, PLANE):
+        if pair is None or pair[0] not in (BILLBOARD3D, BILLBOARD2D, PLANE, RIBBONBLADE):
             continue
         d = pair[1]
-        if not (int(d.get("applicationRule", 0) or 0) & BIT_ENABLE):
+        if pair[0] == RIBBONBLADE:
+            if not d.get("enableFlowmap"):
+                continue
+        elif not (int(d.get("applicationRule", 0) or 0) & BIT_ENABLE):
             continue
         raw = d.get("path") or b""
         if isinstance(raw, bytes):
@@ -448,7 +433,7 @@ def _flowmap_image_name(entry_obj, attr_objs, chunk_root):
     return _game_tex_image(entry_obj, rel, chunk_root, _FLOW_TEX_CACHE)
 
 
-#: 贴花 .uvs 游戏路径到文件字节的缓存；取不到存 b""。
+#: 贴花 .uvs 游戏路径到文件字节的缓存；只缓存读到的结果。
 _DECAL_UVS_CACHE = {}
 
 
@@ -457,7 +442,7 @@ def _decal_uvs_bytes(entry_obj, rel, chunk_root):
     if not rel:
         return b""
     got = _DECAL_UVS_CACHE.get(rel)
-    if got is not None:
+    if got:
         return got
     data = b""
     try:
@@ -468,7 +453,8 @@ def _decal_uvs_bytes(entry_obj, rel, chunk_root):
                 data = f.read()
     except Exception:
         data = b""
-    _DECAL_UVS_CACHE[rel] = data
+    if data:
+        _DECAL_UVS_CACHE[rel] = data
     return data
 
 
@@ -503,6 +489,8 @@ def _decal_assets(entry_obj, blocks, chunk_root, use_tex=True):
             if paths and use_tex:
                 out["image"] = _game_tex_image(entry_obj, paths[0], chunk_root,
                                                _MAT_TEX_CACHE)
+                # 序列帧模式的自发光层沿用同一张序列帧贴图
+                out["emissive"] = out["image"]
     elif use_tex:
         out["image"] = _game_tex_image(entry_obj, d.get("mpAlbedoMap", ""), chunk_root,
                                        _MAT_TEX_CACHE)
@@ -605,6 +593,7 @@ def build_track(entry_obj, scene):
         action_table, has_playefx = _action_table(root_col)
 
     cfg = _config_from_scene(scene)
+    cfg.ground_y = _ground_y(_entry_matrix_rows(entry_obj))
     entries = _reachable_entries(entry_obj, action_table, attrs_by_entry,
                                  max(1, int(cfg.max_spawn_depth)))
 
@@ -612,11 +601,18 @@ def build_track(entry_obj, scene):
     resources = {}
     images = {}
     mesh_images = {}
+    #: Entry 名到 MATERIAL 覆盖的 Alpha 遮罩图名
+    mesh_masks = {}
+    #: Entry 名到 MATERIAL 覆盖的网格绘制参数
+    mesh_params = {}
+    #: Entry 名到 MATERIAL 覆盖的材质流动贴图图名
+    mesh_flows = {}
     flow_images = {}
     emissive_images = {}
     mat_slot = getattr(scene, "efx_sim_material_slot", "tAlbedoMap")
     chunk_root = getattr(scene, "efx_chunk_root", "") or ""
     root_uvs_info = None
+    mrl3_map = None
     for name, obj in entries.items():
         attrs = attrs_by_entry.get(obj, ())
         blocks = []
@@ -645,9 +641,22 @@ def build_track(entry_obj, scene):
             got = _material_image_name(obj, attrs, mat_slot, chunk_root)
             if got:
                 mesh_images[name] = got
+            got = _material_image_name(obj, attrs, "tAlphaMap", chunk_root)
+            if got:
+                mesh_masks[name] = got
+            got = _material_image_name(obj, attrs, "tFlowMap", chunk_root)
+            if got:
+                mesh_flows[name] = got
+        got = {k: v for k, v in _material_params(attrs).items() if k in _MESH_PARAM_KEYS}
+        if got:
+            mesh_params[name] = got
         got = _flowmap_image_name(obj, attrs, chunk_root)
         if got and name not in flow_images:
             flow_images[name] = got
+        if _bound_meshes_for(obj, None):
+            if mrl3_map is None:
+                mrl3_map = _mrl3_by_material()
+            _prepare_mesh_materials(obj, chunk_root, mrl3_map)
         if obj is entry_obj:
             root_uvs_info = info
 
@@ -677,6 +686,9 @@ def build_track(entry_obj, scene):
         #: Entry 名到序列帧图像名的映射，子实例按自己的 Entry 查找。
         "images": images,
         "mesh_images": mesh_images,
+        "mesh_masks": mesh_masks,
+        "mesh_params": mesh_params,
+        "mesh_flows": mesh_flows,
         #: Entry 名到已启用 flowmap 图像名的映射。
         "flow_images": flow_images,
         #: Entry 名到贴花自发光贴图名的映射。
@@ -696,10 +708,17 @@ def rebuild_track(tr, scene, keep_frame=True):
         return False
     if 0 <= frame <= _REBUILD_CATCHUP_MAX:
         try:
-            new["sim"].run_to(frame)
+            if getattr(scene, "efx_sim_swing_enable", False):
+                # 追帧时逐帧回放挥砍，否则历史里没有挥砍运动，下一帧宿主会一步跳到当前角度
+                while new["sim"].frame < frame:
+                    _apply_swing_preview(new, scene)
+                    new["sim"].step()
+            else:
+                new["sim"].run_to(frame)
         except Exception as exc:
             _P["error"] = str(exc)
     tr.update(new)
+    tr.pop("swing_yaw0", None)
     return True
 
 
@@ -852,9 +871,15 @@ def _display_color(c, mode):
     return (r / m, g / m, b / m, a)
 
 
-def _multiply_tint(c, gain=1.0):
-    """为乘法通道将覆盖度折入 RGB；透明端必须回到乘法恒等色 ``(1,1,1)``。"""
+def _multiply_tint(c, gain=1.0, add=False):
+    """为乘法通道将覆盖度折入 RGB；透明端必须回到乘法恒等色 ``(1,1,1)``。
+
+    ``add`` 为折射的加法档：乘数为 ``1 + 颜色 × 覆盖度``。
+    """
     a = c[3] * gain
+    if add:
+        a = max(0.0, a)
+        return (1.0 + c[0] * a, 1.0 + c[1] * a, 1.0 + c[2] * a, 1.0)
     if a == 1.0:
         return (c[0], c[1], c[2], 1.0)
     if a <= 0.0:
@@ -911,79 +936,77 @@ def _sync_track_origin(tr):
 
 def _sync_host_origin(scene=None):
     for tr in _P["tracks"]:
-        _apply_swing_preview(tr, scene)
-        _sync_track_origin(tr)
+        if not _apply_swing_preview(tr, scene):
+            _sync_track_origin(tr)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 挥砍预览为宿主轨迹提供独立的往复运动。
+# 挥砍预览：宿主绕世界 Z 轴（游戏 Y 轴）旋转，直接写入模拟，不移动 Blender 中的 Entry。
 
-def _mute_bone_follow(entry):
-    """挥砍预览启用时静音骨骼跟随，避免叠加两份宿主位移。"""
-    from . import transform_sync as _tsync
-    con = entry.constraints.get(_tsync._BONE_FOLLOW_CONSTRAINT_NAME)
-    if con is not None:
-        con.mute = True
+#: 挥砍半径（米）：宿主（刀尖）绕初始位置转动的半径，刀身从这个圆向圆心伸。
+_SWING_RADIUS = 1.5
 
 
-def _restore_bone_follow(entry_name):
-    entry = bpy.data.objects.get(entry_name)
-    if entry is None:
-        return
-    from . import transform_sync as _tsync
-    con = entry.constraints.get(_tsync._BONE_FOLLOW_CONSTRAINT_NAME)
-    if con is not None:
-        con.mute = False
-
-
-def _restore_all_bone_follow():
-    """停止或卸载时恢复所有被静音的骨骼跟随约束。"""
-    for tr in _P["tracks"]:
-        _restore_bone_follow(tr["entry_name"])
+def _swing_yaw0(tr):
+    """让刀身水平指向正右所需的起始偏航角（度，游戏 Y 轴）；刀身竖直或没有刀光时为 0。"""
+    got = tr.get("swing_yaw0")
+    if got is not None:
+        return got
+    from ..efx_format.hashes import RIBBONBLADE
+    from ..efx_format.sim.state import BASE_AXES
+    yaw = 0.0
+    try:
+        f = tr["sim"].em.f(RIBBONBLADE)
+    except Exception:
+        f = None
+    if f is not None:
+        idx = f.i("widthDirection")
+        ax = BASE_AXES[idx] if 0 <= idx < len(BASE_AXES) else BASE_AXES[1]
+        if abs(ax.x) + abs(ax.z) > 1e-6:
+            # 绕 +Y 转 atan2(z, x) 把 (x, 0, z) 转到 +X
+            yaw = math.degrees(math.atan2(ax.z, ax.x))
+    tr["swing_yaw0"] = yaw
+    return yaw
 
 
 def _apply_swing_preview(tr, scene):
-    """按模拟帧在参考位置周围应用往复圆弧，并与骨骼跟随互斥。"""
-    entry_name = tr["entry_name"]
+    """挥砍：播放时长内宿主绕初始位置逆时针转 180°（正右→正左），刀身随之沿半径方向扫过，
+    画出扇形；已接管宿主时返回 True。
+
+    游戏里刀光的轨迹点在刀尖、刀身向刀根伸，所以宿主当作刀尖放在圆上，刀身指向圆心。
+    """
+    em = tr["sim"].em
+    hr = em.host_rotation
     if scene is None or not getattr(scene, "efx_sim_swing_enable", False):
-        _restore_bone_follow(entry_name)
-        return
+        hr.x = hr.y = hr.z = 0.0
+        return False
 
-    entry = bpy.data.objects.get(entry_name)
-    if entry is None:
-        return
-    _mute_bone_follow(entry)
-
-    fps = float(getattr(tr["sim"].config, "fps", 60)) or 60.0
-    t = tr["sim"].frame / fps
-
-    duration = max(0.05, float(getattr(scene, "efx_sim_swing_duration", 0.35)))
-    half_angle = math.radians(float(getattr(scene, "efx_sim_swing_angle", 180.0))) * 0.5
-    axis = getattr(scene, "efx_sim_swing_axis", "Z")
-    radius = max(0.0, float(getattr(scene, "efx_sim_swing_radius", 1.0)))
-
-    cycle = 2.0 * duration
-    phase = (t % cycle) / duration
-    u = phase if phase <= 1.0 else 2.0 - phase
-    u = u * u * (3.0 - 2.0 * u)
-    theta = half_angle * (2.0 * u - 1.0)
-
-    rows = tr["ref_rows"]
-    rx, ry, rz = rows[0][3], rows[1][3], rows[2][3]
+    duration = _P["duration"] or _resolve_duration(scene)
+    theta = math.pi * min(1.0, tr["sim"].frame / float(max(1, duration)))
     s, c = math.sin(theta), math.cos(theta)
 
-    if axis == "X":
-        pos = (rx, ry + radius * (c - 1.0), rz + radius * s)
-    elif axis == "Y":
-        pos = (rx + radius * s, ry, rz + radius * (c - 1.0))
-    else:
-        pos = (rx + radius * (c - 1.0), ry + radius * s, rz)
+    # 宿主位于以播放起点为圆心的水平圆上，折算为相对播放起点的局部位移
+    rows = tr["ref_rows"]
+    px, py, pz = rows[0][3], rows[1][3], rows[2][3]
+    bx, by, bz = _ref_local(rows, (px + _SWING_RADIUS * c, py + _SWING_RADIUS * s, pz))
+    gx, gy, gz = _to_game(bx, by, bz)
+    ho = em.host_origin
+    ho.x, ho.y, ho.z = gx, gy, gz
 
-    # 保留现有 Matrix 的旋转和缩放，仅替换平移。
-    cur = entry.matrix_world
-    cur.translation = pos
-    entry.matrix_world = cur
+    # 朝向：先转到刀身指向正右，再掉头 180° 指向圆心，随挥砍转过 θ；
+    # rows[2][2] 为世界 Z 在 Entry 局部的游戏 Y 分量
+    hr.x, hr.y, hr.z = 0.0, _swing_yaw0(tr) + 180.0 + math.degrees(theta) * rows[2][2], 0.0
+    return True
 
+
+def _ground_y(rows):
+    """世界地面（Blender Z=0）在该 Entry 局部游戏坐标中的 Y；Entry 带旋转时仍按水平面处理。"""
+    if rows is None:
+        return 0.0
+    k = rows[2][2] * _UNIT
+    if abs(k) < 1e-12:
+        return 0.0
+    return -rows[2][3] / k
 
 
 def _entry_matrix_rows(entry_obj):
@@ -1081,6 +1104,25 @@ def _cross(a, b):
     return (a[1] * b[2] - a[2] * b[1],
             a[2] * b[0] - a[0] * b[2],
             a[0] * b[1] - a[1] * b[0])
+
+
+def _mesh_uv_xform(item, channel=None):
+    """UVCONTROL 变换换到网格 UV 空间；导入网格的 UV 已做 V 翻转。
+
+    `channel` 为 None 时取 uv1 与 uv2 合成的变换；0 / 1 取单独一套（uv1 → 第一套 UV，
+    uv2 → 第二套 UV），该通道未启用时返回 None。
+    """
+    if channel is None:
+        xf = item.extra.get("uv_xform")
+    else:
+        ch = item.extra.get("uv_xform_ch") or ()
+        xf = ch[channel] if channel < len(ch) else None
+        if xf == (1.0, 1.0, 0.0, 0.0):
+            xf = None
+    if not xf:
+        return None
+    from ..efx_format.sim.behaviors.uvcontrol import flip_v_xform
+    return flip_v_xform(xf)
 
 
 def _uv_corners(item, flip_v, tex):
@@ -1283,20 +1325,31 @@ def _emit_ribbons_np(chunks, group, size_mul, ctx):
 
 
 def _emit_ribbon(verts, colors, uvs, item, col, size_mul, world_fn, view_dir,
-                 corners=None, col2s=None, core=None):
-    """以 Python 兜底路径展开条带三角形；numpy 可用时使用批量路径。"""
+                 corners=None, col2s=None, core=None, fixed_side=None, row_colors=None,
+                 row_t=None, luvs=None, flowoffs=None, flow_amt=None):
+    """以 Python 兜底路径展开条带三角形；numpy 可用时使用批量路径。
+
+    `fixed_side` 为世界空间单位向量（或逐点列表）时，横向取它，不再面向镜头。
+    `row_colors` 为逐点 RGBA 时取代整条的 `col`，alpha 仍乘逐点 alpha。
+    `row_t` 为逐点贴图纵向位置（0 = 尾边，1 = 头边）时取代按点序均分。
+    `luvs` / `flowoffs` 为 flowmap 桶的局部 UV 与位移参数列表，`flow_amt` 为 `_flow_of` 的
+    (强度, 相位, 循环标记)；位移按当前序列格尺寸缩放，同方片。
+    """
     pts = item.points
     if not pts or len(pts) < 2:
         return
     n = len(pts)
 
     world = [world_fn(q) for q, _hw, _a in pts]
-    sides = []
-    for i in range(n):
-        a = world[i - 1] if i else world[0]
-        b = world[i + 1] if i < n - 1 else world[n - 1]
-        s = _norm(_cross((b[0] - a[0], b[1] - a[1], b[2] - a[2]), view_dir))
-        sides.append(s)
+    if fixed_side is not None:
+        sides = list(fixed_side) if isinstance(fixed_side, list) else [fixed_side] * n
+    else:
+        sides = []
+        for i in range(n):
+            a = world[i - 1] if i else world[0]
+            b = world[i + 1] if i < n - 1 else world[n - 1]
+            s = _norm(_cross((b[0] - a[0], b[1] - a[1], b[2] - a[2]), view_dir))
+            sides.append(s)
 
     k = size_mul * _UNIT
     ca, cb, cc, cd = col[0], col[1], col[2], col[3]
@@ -1317,7 +1370,11 @@ def _emit_ribbon(verts, colors, uvs, item, col, size_mul, world_fn, view_dir,
             h = max(1e-5, abs(hw) * k)
             lo.append((w[0] - s[0] * h, w[1] - s[1] * h, w[2] - s[2] * h))
             hi.append((w[0] + s[0] * h, w[1] + s[1] * h, w[2] + s[2] * h))
-        rowc.append((ca, cb, cc, cd * am))
+        if row_colors is not None:
+            rc = row_colors[i]
+            rowc.append((rc[0], rc[1], rc[2], rc[3] * am))
+        else:
+            rowc.append((ca, cb, cc, cd * am))
 
     if uvs is not None and corners:
         bl, br, tr_, tl = corners
@@ -1325,11 +1382,20 @@ def _emit_ribbon(verts, colors, uvs, item, col, size_mul, world_fn, view_dir,
         uvl = []
         uvr = []
         for i in range(n):
-            t = i / span
+            t = row_t[i] if row_t is not None else i / span
             uvl.append((bl[0] + (tl[0] - bl[0]) * t, bl[1] + (tl[1] - bl[1]) * t))
             uvr.append((br[0] + (tr_[0] - br[0]) * t, br[1] + (tr_[1] - br[1]) * t))
     else:
         uvl = uvr = None
+
+    flow_off = None
+    if uvl is not None and luvs is not None and flow_amt is not None:
+        span = float(n - 1)
+        lts = [row_t[i] if row_t is not None else i / span for i in range(n)]
+        us = [c[0] for c in corners]
+        vs = [c[1] for c in corners]
+        amt, ph, lap = flow_amt
+        flow_off = (amt * (max(us) - min(us)), amt * (max(vs) - min(vs)), ph, lap)
 
     for i in range(n - 1):
         l0 = lo[i]
@@ -1343,8 +1409,12 @@ def _emit_ribbon(verts, colors, uvs, item, col, size_mul, world_fn, view_dir,
         verts.extend((l0, r0, r1, l0, r1, l1))
         colors.extend((a0, a0, a1, a0, a1, a1))
         if col2s is not None:
-            b0 = (core_rgb[0], core_rgb[1], core_rgb[2], a0[3])
-            b1 = (core_rgb[0], core_rgb[1], core_rgb[2], a1[3])
+            if core is None and row_colors is not None:
+                # 没给核心色时核心层与逐点颜色一致
+                b0, b1 = a0, a1
+            else:
+                b0 = (core_rgb[0], core_rgb[1], core_rgb[2], a0[3])
+                b1 = (core_rgb[0], core_rgb[1], core_rgb[2], a1[3])
             col2s.extend((b0, b0, b1, b0, b1, b1))
         if uvl is not None:
             u_l0 = uvl[i]
@@ -1352,17 +1422,26 @@ def _emit_ribbon(verts, colors, uvs, item, col, size_mul, world_fn, view_dir,
             u_l1 = uvl[i + 1]
             u_r1 = uvr[i + 1]
             uvs.extend((u_l0, u_r0, u_r1, u_l0, u_r1, u_l1))
+            if flow_off is not None:
+                # 局部 UV 与方片同约定：左边 u=0、右边 u=1，纵向同主贴图的 t
+                t0, t1 = lts[i], lts[i + 1]
+                luvs.extend(((0.0, t0), (1.0, t0), (1.0, t1), (0.0, t0), (1.0, t1), (0.0, t1)))
+                flowoffs.extend([flow_off] * 6)
 
 
 def _emit_ribbon_uv(verts, colors, uvs, item, col, size_mul, world_fn, view_dir,
                     corners, uv_scale, col2s=None, core=None):
-    """带贴图缩放的条带：按重复边界与宽度钳制边界切片后逐片展开，只走 Python 路径。"""
+    """带贴图缩放的条带：按重复边界与宽度钳制边界切片后逐片展开，只走 Python 路径。
+
+    `uv_scale` 为 (重复次数, 宽度缩放) 或再加逐行重复坐标，见 `ribbon_uv.length_pieces`。
+    """
     from ..efx_format.sim import ribbon_uv as _ruv
     pts = list(item.points)
     n = len(pts)
     if n < 2:
         return
-    repeat, width_scale = uv_scale
+    repeat, width_scale = uv_scale[0], uv_scale[1]
+    rows = uv_scale[2] if len(uv_scale) > 2 else None
     world = [world_fn(q) for q, _hw, _a in pts]
     k = size_mul * _UNIT
     lo = []
@@ -1388,7 +1467,7 @@ def _emit_ribbon_uv(verts, colors, uvs, item, col, size_mul, world_fn, view_dir,
         return (p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t,
                 p0[2] + (p1[2] - p0[2]) * t)
 
-    for i, fa, fb, va, vb in _ruv.length_pieces(n, repeat):
+    for i, fa, fb, va, vb in _ruv.length_pieces(n, repeat, rows):
         if lo[i] is None or lo[i + 1] is None:
             continue
         l0 = lerp3(lo[i], lo[i + 1], fa)
@@ -1436,8 +1515,11 @@ def _placeholder_cube():
 
 
 def _mesh_tris_game(mesh_obj):
-    """读取并缓存游戏坐标三角形、可选 numpy 数组和逐顶点 UV。"""
+    """读取并缓存游戏坐标三角形、可选 numpy 数组、逐顶点 UV、顶点色 alpha、逐角法线与第二套 UV。"""
     uvs = None
+    uvs2 = None
+    valpha = None
+    normals = None
     if mesh_obj is None:
         key, tris = "~placeholder", _placeholder_cube()
     else:
@@ -1451,8 +1533,23 @@ def _mesh_tris_game(mesh_obj):
             verts = me.vertices
             uvl = me.uv_layers.active or (me.uv_layers[0] if me.uv_layers else None)
             uvdata = uvl.data if uvl is not None else None
+            uvl2 = next((l for l in me.uv_layers if uvl is not None and l.name != uvl.name), None)
+            uvdata2 = uvl2.data if uvl2 is not None else None
+            cattr = getattr(me, "color_attributes", None)
+            cattr = (cattr.active_color or (cattr[0] if len(cattr) else None)) if cattr else None
+            cdata = cattr.data if cattr is not None else None
+            per_loop = getattr(cattr, "domain", "") == "CORNER"
+            cnorm = getattr(me, "corner_normals", None)     # Blender 4.1+
+            if cnorm is None:
+                try:
+                    me.calc_normals_split()
+                except Exception:
+                    pass
             tris = []
             uvs = [] if uvdata is not None else None
+            valpha = [] if cdata is not None else None
+            normals = []
+            uvs2 = [] if uvdata2 is not None else None
             for tri in me.loop_triangles:
                 for k, vi in enumerate(tri.vertices):
                     co = verts[vi].co
@@ -1460,18 +1557,28 @@ def _mesh_tris_game(mesh_obj):
                     if uvs is not None:
                         u = uvdata[tri.loops[k]].uv
                         uvs.append((u[0], u[1]))
+                    if uvs2 is not None:
+                        u = uvdata2[tri.loops[k]].uv
+                        uvs2.append((u[0], u[1]))
+                    if valpha is not None:
+                        valpha.append(cdata[tri.loops[k] if per_loop else vi].color[3])
+                    li = tri.loops[k]
+                    n = cnorm[li].vector if cnorm is not None else me.loops[li].normal
+                    normals.append((n[0], n[2], -n[1]))       # 与 _to_game 同一换轴
         except Exception:
-            tris, uvs = _placeholder_cube(), None
+            tris, uvs, valpha, normals, uvs2 = _placeholder_cube(), None, None, None, None
     cached = _P["mesh_cache"].get(key)
     if cached is not None:
         return cached
-    arr = None
+    arr = narr = None
     try:
         import numpy
         arr = numpy.array(tris, dtype="f4")
+        if normals and len(normals) == len(tris):
+            narr = numpy.array(normals, dtype="f4")
     except Exception:
-        arr = None
-    out = (tris, arr, uvs)
+        arr = narr = None
+    out = (tris, arr, uvs, valpha, narr, uvs2)
     _P["mesh_cache"][key] = out
     return out
 
@@ -1491,20 +1598,32 @@ def _mesh_tris_game_multi(mesh_objs):
 
     parts = [_mesh_tris_game(o) for o in objs]
     tris = []
-    for t, _a, _u in parts:
-        tris.extend(t)
+    for part in parts:
+        tris.extend(part[0])
     uvs = None
-    if all(u is not None for _t, _a, u in parts):
+    if all(part[2] is not None for part in parts):
         uvs = []
-        for _t, _a, u in parts:
-            uvs.extend(u)
-    arr = None
+        for part in parts:
+            uvs.extend(part[2])
+    valpha = None
+    if all(part[3] is not None for part in parts):
+        valpha = []
+        for part in parts:
+            valpha.extend(part[3])
+    uvs2 = None
+    if all(part[5] is not None for part in parts):
+        uvs2 = []
+        for part in parts:
+            uvs2.extend(part[5])
+    arr = narr = None
     try:
         import numpy
         arr = numpy.array(tris, dtype="f4")
+        if all(part[4] is not None for part in parts):
+            narr = numpy.concatenate([part[4] for part in parts])
     except Exception:
-        arr = None
-    out = (tris, arr, uvs)
+        arr = narr = None
+    out = (tris, arr, uvs, valpha, narr, uvs2)
     _P["mesh_cache"][key] = out
     return out
 
@@ -1530,6 +1649,129 @@ def _mesh_image_name(mesh_obj):
             if nd.type == "TEX_IMAGE" and nd.image is not None                     and not nd.image.name.upper().endswith(("_NM.DDS", "_NM.TEX")):
                 return nd.image.name
     return ""
+
+
+_NO_FACTOR = (1.0, 1.0, 1.0, 1.0)
+
+#: 网格对象名 → mrl3 派生的绘制信息，由 build_track 在播放前填好，绘制期只读。
+_MESH_MAT_INFO = {}
+
+
+def _node_image(mat, node_name):
+    """材质里指定名字的贴图节点的图名；没有返回 ""。"""
+    tree = getattr(mat, "node_tree", None) if mat is not None else None
+    nd = tree.nodes.get(node_name) if tree is not None else None
+    img = getattr(nd, "image", None) if nd is not None else None
+    return img.name if img is not None else ""
+
+
+def _node_factor(mat, node_name):
+    """材质里 BaseMapFactor 一类颜色组节点的 RGBA；取不到返回 None。"""
+    tree = getattr(mat, "node_tree", None) if mat is not None else None
+    nd = tree.nodes.get(node_name) if tree is not None else None
+    if nd is None:
+        return None
+    try:
+        c = nd.inputs["Color"].default_value
+        a = nd.inputs["Alpha"].default_value if "Alpha" in nd.inputs else c[3]
+        return (float(c[0]), float(c[1]), float(c[2]), float(a))
+    except Exception:
+        return None
+
+
+def _mrl3_by_material():
+    """Blender 材质名 → mrl3 材质属性组（Model Editor 导入的 Mrl3 Material 对象）。"""
+    out = {}
+    for obj in bpy.data.objects:
+        pg = getattr(obj, "mhw_mrl3_material", None)
+        mat = getattr(pg, "linkedMaterial", None) if pg is not None else None
+        if mat is not None:
+            out.setdefault(mat.name, pg)
+    return out
+
+
+def _mrl3_prop(pg, prop_name):
+    for blk in getattr(pg, "propertyBlock_items", ()):
+        for p in blk.propertyList_items:
+            if p.prop_name == prop_name:
+                return p
+    return None
+
+
+def _mrl3_factor(pg, prop_name):
+    p = _mrl3_prop(pg, prop_name)
+    try:
+        return tuple(float(x) for x in p.color_value) if p is not None else None
+    except Exception:
+        return None
+
+
+def _mrl3_map_path(pg, map_name):
+    """mrl3 贴图槽的游戏相对路径；未设置或是 null_ 占位图时返回 ""。"""
+    for it in getattr(pg, "mapList_items", ()):
+        if it.name == map_name:
+            rel = str(it.value or "").strip()
+            base = rel.replace("\\", "/").rsplit("/", 1)[-1].lower()
+            return "" if (not rel or base.startswith("null_")) else rel
+    return ""
+
+
+def _prepare_mesh_materials(entry_obj, chunk_root, mrl3_map):
+    """播放前为 Entry 绑定的网格解析 mrl3：底色 / 自发光 / 遮罩贴图、颜色系数与几个开关。
+
+    需要载入贴图，只能在构建 track 时调用，绘制期不能改 bpy.data。
+    """
+    for mesh in _bound_meshes_for(entry_obj, None):
+        if mesh.name in _MESH_MAT_INFO:
+            continue
+        mat = next((s.material for s in mesh.material_slots if s.material is not None), None)
+        pg = mrl3_map.get(mat.name) if mat is not None else None
+        base = _mrl3_factor(pg, "BaseMapFactor") if pg is not None else None
+        emis = _mrl3_factor(pg, "EmissiveMapFactor") if pg is not None else None
+        albedo = _mesh_image_name(mesh)
+        emissive = _node_image(mat, "EmissiveMap")
+        rel = _mrl3_map_path(pg, "AlphaMap") if pg is not None else ""
+        mask = _game_tex_image(entry_obj, rel, chunk_root, _MAT_TEX_CACHE) if rel else ""
+        rel = _mrl3_map_path(pg, "FlowMap") if pg is not None else ""
+        flow = _game_tex_image(entry_obj, rel, chunk_root, _MAT_TEX_CACHE) if rel else ""
+        _MESH_MAT_INFO[mesh.name] = {
+            "base": base or _node_factor(mat, "BaseMapFactor") or _NO_FACTOR,
+            "emissive": emis or _node_factor(mat, "EmissiveMapFactor") or _NO_FACTOR,
+            "albedo": albedo,
+            "emissive_img": emissive,
+            # AlphaMap 在 shader 里单独采样；UseUVPrimaryAM 关闭时用第二套 UV
+            "mask": mask,
+            "mask_uv2": not (bool(getattr(_mrl3_prop(pg, "UseUVPrimaryAM"), "bool_value", True))
+                             if pg is not None else True),
+            # mrl3 绘制优先级：alphaCoef[1] 每差 16 为一级，越大越后画
+            "priority": int(pg.alphaCoef[1]) if pg is not None else 0,
+            # mrl3 flowmap：主贴图 / 遮罩的扭曲强度与每秒推进轮数
+            "flow": flow,
+            "flow_speed": ((float(getattr(_mrl3_prop(pg, "FlowSpeed"), "float_value", 0.0)),
+                            float(getattr(_mrl3_prop(pg, "FlowSpeedSecondary"), "float_value", 0.0)))
+                           if pg is not None else (0.0, 0.0)),
+            "flow_k": ((float(getattr(_mrl3_prop(pg, "FlowStrength"), "float_value", 0.0)),
+                        float(getattr(_mrl3_prop(pg, "SecondaryFlowStrength"), "float_value", 0.0)))
+                       if pg is not None else (0.0, 0.0)),
+            "vertex_alpha": (bool(getattr(_mrl3_prop(pg, "VertexAlpha"), "bool_value", False))
+                             if pg is not None else False),
+            "dot_opacity": (float(getattr(_mrl3_prop(pg, "DotOpacity"), "float_value", 0.0))
+                            if pg is not None else 0.0),
+            "dot_factor": (float(getattr(_mrl3_prop(pg, "DotOpacityFactor"), "float_value", 1.0))
+                           if pg is not None else 1.0),
+            "dot_inverse": (bool(getattr(_mrl3_prop(pg, "DotInverse"), "bool_value", False))
+                            if pg is not None else False),
+        }
+
+
+def _mesh_mat_info(mesh_obj):
+    """build_track 预先解析的 mrl3 信息；没有时只取材质节点上的底色贴图。"""
+    info = _MESH_MAT_INFO.get(getattr(mesh_obj, "name", ""))
+    if info is not None:
+        return info
+    return {"base": _NO_FACTOR, "emissive": _NO_FACTOR,
+            "albedo": _mesh_image_name(mesh_obj), "emissive_img": "", "mask": "",
+            "mask_uv2": False, "flow": "", "flow_k": (0.0, 0.0), "flow_speed": (0.0, 0.0), "priority": 0, "vertex_alpha": False, "dot_opacity": 0.0, "dot_factor": 1.0, "dot_inverse": False}
 
 
 def _mat3_mul(a, b):
@@ -1607,8 +1849,9 @@ def _bound_meshes_for(entry_obj, viscon=None):
 def _join_chunks(verts, colors, uvs, col2s, chunks, luvs=None, flowoffs=None):
     """把网格的 numpy 分块和普通三角（片/条带）拼成可直接喂 batch 的数组。
 
-    flowmap 桶（``luvs`` 不为 None）同时拼接流动贴图 UV 与位移量，返回值依次为
-    ``(pos, color, uv, col2, luv, flowoff)``，后两项在非 flowmap 桶为 None。
+    flowmap 桶（``luvs`` 不为 None）同时拼接流动贴图 UV 与位移参数，返回值依次为
+    ``(pos, color, uv, col2, luv, flowoff, muv)``，luv / flowoff 在非 flowmap 桶为 None；
+    muv 是网格分块带的遮罩 UV，没有时为 None（遮罩桶只收网格的 numpy 分块）。
     """
     flow = luvs is not None
     try:
@@ -1619,6 +1862,7 @@ def _join_chunks(verts, colors, uvs, col2s, chunks, luvs=None, flowoffs=None):
         c2 = [c[2][1] for c in chunks if c[2] is not None]
         lu = [c[2][2] for c in chunks if flow and c[2] is not None and len(c[2]) > 2]
         fo = [c[2][3] for c in chunks if flow and c[2] is not None and len(c[2]) > 2]
+        mu = [c[2][4] for c in chunks if c[2] is not None and len(c[2]) > 4]
         if verts:
             vs.insert(0, numpy.array(verts, dtype="f4"))
             cs.insert(0, numpy.array(colors, dtype="f4"))
@@ -1630,7 +1874,8 @@ def _join_chunks(verts, colors, uvs, col2s, chunks, luvs=None, flowoffs=None):
                 fo.insert(0, numpy.array(flowoffs, dtype="f4"))
         cat = lambda a: (numpy.concatenate(a) if len(a) > 1 else a[0])
         return (cat(vs), cat(cs), (cat(us) if us else None), (cat(c2) if c2 else None),
-                (cat(lu) if lu else luvs), (cat(fo) if fo else flowoffs))
+                (cat(lu) if lu else luvs), (cat(fo) if fo else flowoffs),
+                (cat(mu) if (mu and len(mu) == len(vs)) else None))
     except Exception:
         out_v, out_c = list(verts), list(colors)
         out_u = list(uvs) if uvs else []
@@ -1647,20 +1892,29 @@ def _join_chunks(verts, colors, uvs, col2s, chunks, luvs=None, flowoffs=None):
                     out_l.extend(ex[2].tolist())
                     out_f.extend(ex[3].tolist())
         return (out_v, out_c, (out_u or None), (out_2 or None),
-                (out_l if flow else None), (out_f if flow else None))
+                (out_l if flow else None), (out_f if flow else None), None)
 
 
 def _emit_mesh(verts, colors, chunks, item, col, size_mul, rows, geom,
-               uvs=None, col2s=None, core=None, luvs=None, flowoffs=None, flow_amt=0.0):
+               uvs=None, col2s=None, core=None, luvs=None, flowoffs=None, flow_amt=None,
+               vertex_alpha=False, dot_opacity=None, mask_uv=None):
     """将网格按粒子变换输出三角形；numpy 不可用时回退逐顶点路径。
 
     ``luvs`` 不为 None 时另输出 flowmap 数据：流动贴图按网格自身 UV 采样，位移量为整张
-    贴图的比例。
+    贴图的比例。``flow_amt`` 为 `_flow_of` 返回的 (强度, 相位, 循环标记)。
+    ``dot_opacity`` = (相机世界坐标, 是否反向, 视图方向, DotOpacity, DotOpacityFactor)：
+    不透明度乘以 mix(1, d^DotOpacity, DotOpacityFactor)，d = |法线·视线|，反向时 d 取 1 − |法线·视线|。
+    (1, 1) 即斜看变透明的线性形式；其余取值的曲线为推测。相机坐标为 None（正交视图）时视线取
+    视图方向。只在 numpy 路径生效。
+    ``mask_uv``（遮罩是否用第二套 UV）给出时走分通道路径：底色只用 uv1 的变换，另输出遮罩 UV
+    （所选那套 UV 经对应通道变换），只在 numpy 路径生效。
     """
-    tris, arr, muv = geom
+    tris, arr, muv = geom[:3]
     if not tris:
         return
     lin, t = _mesh_affine(item, size_mul, rows)
+    # mrl3 开启 VertexAlpha 时顶点色 alpha 乘进不透明度（网格边缘多靠它羽化）
+    va = geom[3] if (vertex_alpha and len(geom) > 3) else None
 
     if arr is not None and chunks is not None:
         try:
@@ -1669,18 +1923,48 @@ def _emit_mesh(verts, colors, chunks, item, col, size_mul, rows, geom,
             out += numpy.array(t, dtype="f4")
             cc = numpy.empty((len(tris), 4), dtype="f4")
             cc[:] = col
+            if va is not None:
+                cc[:, 3] *= numpy.asarray(va, dtype="f4")
+            narr = geom[4] if len(geom) > 4 else None
+            if dot_opacity is not None and narr is not None:
+                cam, inverse, vdir, expo, fac = dot_opacity
+                try:
+                    # 法线按线性部分的逆转置变换；行向量写法即 n · L⁻¹
+                    nw = narr.dot(numpy.linalg.inv(numpy.array(lin, dtype="f4")))
+                    nw /= numpy.maximum(numpy.linalg.norm(nw, axis=1), 1e-9)[:, None]
+                    if cam is None:
+                        vw = numpy.array(vdir, dtype="f4")[None, :]
+                    else:
+                        vw = numpy.array(cam, dtype="f4") - out
+                        vw /= numpy.maximum(numpy.linalg.norm(vw, axis=1), 1e-9)[:, None]
+                    d = numpy.abs((nw * vw).sum(axis=1))
+                    d = (1.0 - d) if inverse else d
+                    cc[:, 3] *= 1.0 + (numpy.power(d, max(expo, 1e-6)) - 1.0) * fac
+                except Exception:
+                    pass
             extra = None
             if uvs is not None and muv is not None:
                 c2 = numpy.empty((len(tris), 4), dtype="f4")
                 c2[:] = (core if core is not None else col)
-                c2[:, 3] = col[3]
+                c2[:, 3] = cc[:, 3]
                 base = uvarr = numpy.array(muv, dtype="f4")
-                xf = item.extra.get("uv_xform")
+                # 带遮罩时 uv1 / uv2 分管两套 UV，否则两者合成作用在同一套上
+                xf = _mesh_uv_xform(item, 0 if mask_uv is not None else None)
                 if xf:      # UVCONTROL：uv' = uv × 缩放 + 偏移
                     uvarr = uvarr * numpy.array((xf[0], xf[1]), dtype="f4")
                     uvarr += numpy.array((xf[2], xf[3]), dtype="f4")
-                if luvs is not None:
-                    fo = numpy.full((len(tris), 2), flow_amt, dtype="f4")
+                if mask_uv is not None:
+                    second = mask_uv and len(geom) > 5 and geom[5] is not None
+                    marr = numpy.array(geom[5] if second else muv, dtype="f4")
+                    mxf = _mesh_uv_xform(item, 1 if second else 0)
+                    if mxf:
+                        marr = marr * numpy.array((mxf[0], mxf[1]), dtype="f4")
+                        marr += numpy.array((mxf[2], mxf[3]), dtype="f4")
+                    extra = (uvarr, c2, None, None, marr)
+                elif luvs is not None:
+                    amt, ph, lap = flow_amt
+                    fo = numpy.empty((len(tris), 4), dtype="f4")
+                    fo[:] = (amt, amt, ph, lap)
                     extra = (uvarr, c2, base, fo)
                 else:
                     extra = (uvarr, c2)
@@ -1695,18 +1979,58 @@ def _emit_mesh(verts, colors, chunks, item, col, size_mul, rows, geom,
         verts.append((a0[0] * vx + a0[1] * vy + a0[2] * vz + t0,
                       a1[0] * vx + a1[1] * vy + a1[2] * vz + t1,
                       a2[0] * vx + a2[1] * vy + a2[2] * vz + t2))
-    colors.extend([col] * len(tris))
+    if va is not None:
+        colors.extend([(col[0], col[1], col[2], col[3] * a) for a in va])
+    else:
+        colors.extend([col] * len(tris))
     if uvs is not None and muv is not None:
-        xf = item.extra.get("uv_xform")
+        xf = _mesh_uv_xform(item)
         if xf:
             uvs.extend([(u * xf[0] + xf[2], v * xf[1] + xf[3]) for (u, v) in muv])
         else:
             uvs.extend(muv)
         c = core if core is not None else col
-        col2s.extend([(c[0], c[1], c[2], col[3])] * len(tris))
+        if va is not None:
+            col2s.extend([(c[0], c[1], c[2], col[3] * a) for a in va])
+        else:
+            col2s.extend([(c[0], c[1], c[2], col[3])] * len(tris))
         if luvs is not None:
             luvs.extend(muv)
-            flowoffs.extend([(flow_amt, flow_amt)] * len(tris))
+            amt, ph, lap = flow_amt
+            flowoffs.extend([(amt, amt, ph, lap)] * len(tris))
+
+
+#: 渲染项可用的混合方式；其余值按 'ALPHA' 画。
+_BLEND_MODES = ("ALPHA", "ADDITIVE", "MULTIPLY", "OPAQUE", "INV_MULTIPLY",
+                "REFRACT", "REFRACT_ADD", "REFRACT_GLOW")
+#: 折射通道（REFRACTION）：源色为背后画面，贴图 RGB 不参与
+_REFRACT_MODES = ("REFRACT", "REFRACT_ADD")
+#: 折射超出部分补画时假定的背景亮度（视口拿不到真实背景）
+_REFRACT_BG = 0.5
+#: 以乘法混合实现、颜色不经过 HDR 映射的模式
+_MULTIPLY_MODES = ("MULTIPLY", "INV_MULTIPLY") + _REFRACT_MODES
+#: 渲染项混合方式 → ``gpu.state.blend_set`` 预设
+_GPU_BLEND = {"OPAQUE": "NONE", "INV_MULTIPLY": "MULTIPLY",
+              "REFRACT": "MULTIPLY", "REFRACT_ADD": "MULTIPLY",
+              # 折射倍数超过 1 的补光层：覆盖度同折射，按加法叠加
+              "REFRACT_GLOW": "ADDITIVE"}
+#: 贴图 shader 的 ``blendOut`` 取值
+_BLEND_OUT = {"INV_MULTIPLY": 1.0, "MULTIPLY": 2.0}
+
+
+def _flat_blend_colors(colors, mode):
+    """纯色路径的乘法乘数，与贴图 shader 的 ``blendOut`` 分支一致。"""
+    out = []
+    for c in colors:
+        r, g, b = float(c[0]), float(c[1]), float(c[2])
+        a = max(0.0, min(1.0, float(c[3])))
+        if mode == "MULTIPLY":
+            out.append((1.0 + (r - 1.0) * a, 1.0 + (g - 1.0) * a,
+                        1.0 + (b - 1.0) * a, 1.0))
+        else:
+            out.append((max(0.0, 1.0 - r * a), max(0.0, 1.0 - g * a),
+                        max(0.0, 1.0 - b * a), 1.0))
+    return out
 
 
 #: 贴图 shader；``False`` 表示创建失败并回退纯色绘制。
@@ -1726,31 +2050,47 @@ void main()
 }
 """
 
-#: ``alphaFix`` 逐纹素修正不透明度；luma 模式用于没有有效 alpha 的贴图。
+#: ``alphaFix`` 逐纹素修正不透明度（低阈值、对比度伽马）；不透明度取贴图 alpha。
+#: ``blendOut`` 为 1 / 2 时输出乘法混合的乘数：反相乘法 ``1 − 颜色×alpha``、
+#: 乘法 ``lerp(1, 颜色, alpha)``。
 #: RGBFIRE 与 RGBWATER 使用互斥的双层通道遮罩；其他项逐通道染色。
 _FRAG_SRC = """
+// 整张贴图按重复平铺（UVCONTROL 滚动），越界夹边只留给 flowmap 位移；梯度取回绕前的 UV，
+// 回绕处 mip 层级不跳变
+vec4 sample_wrap(vec2 uv)
+{
+  return textureGrad(image, uv - floor(uv), dFdx(uv), dFdy(uv));
+}
+
 void main()
 {
-  vec4 t = texture(image, v_uv);
+  vec4 t = sample_wrap(v_uv);
   vec3 rgb;
-  float lum;
+  float a = t.a;
   if (fireLerp >= 0.0) {
+    // 烟雾取 R→B、覆盖取 A→B，按 lerpAlphaToBlue 切换；火焰所在处始终不透明
     float fireMask = t.g;
-    float smokeMask = t.r * mix(t.a, t.b, fireLerp);
-    lum = max(fireMask, smokeMask);
+    float smokeMask = mix(t.r, t.b, fireLerp);
+    a = max(fireMask, mix(t.a, t.b, fireLerp));
     rgb = v_col.rgb * fireMask + v_col2.rgb * smokeMask;
   } else if (waterLerp >= 0.0) {
-    float sheetMask = mix(t.a, t.b, waterLerp);
-    float specMask = t.r * t.g * t.a;
-    lum = max(sheetMask, specMask);
+    // 两层遮罩都已含 alpha，不透明度取两者较大者
+    float sheetMask = t.a * mix(t.g, t.b, waterLerp);
+    float specMask = t.r * t.a;
+    a = max(sheetMask, specMask);
     rgb = v_col.rgb * sheetMask + v_col2.rgb * specMask;
   } else {
-    lum = max(t.r, max(t.g, t.b));
     rgb = t.rgb * v_col.rgb;
   }
-  float a = mix(t.a, lum, alphaFix.z);
   a = (a < alphaFix.x) ? 0.0 : pow(a, alphaFix.y);
-  fragColor = vec4(rgb, a * v_col.a);
+  a *= v_col.a;
+  if (blendOut > 1.5) {
+    fragColor = vec4(mix(vec3(1.0), rgb, clamp(a, 0.0, 1.0)), 1.0);
+  } else if (blendOut > 0.5) {
+    fragColor = vec4(max(vec3(0.0), 1.0 - rgb * a), 1.0);
+  } else {
+    fragColor = vec4(rgb, a);
+  }
 }
 """
 
@@ -1768,17 +2108,30 @@ void main()
 }
 """
 
-#: 折射以乘法颜色混合；``refrParam`` 控制贴图颜色参与度和预览增益。
+#: 折射输出对背景的乘数；贴图只取 alpha 作覆盖度，RGB 不参与。
+#: ``refrParam`` = (加法档标记, 预览增益)：Alpha 档 ``lerp(1, 颜色, a)``，加法档 ``1 + 颜色 × a``。
 _REFR_FRAG_SRC = """
+// 整张贴图按重复平铺（UVCONTROL 滚动），越界夹边只留给 flowmap 位移；梯度取回绕前的 UV，
+// 回绕处 mip 层级不跳变
+vec4 sample_wrap(vec2 uv)
+{
+  return textureGrad(image, uv - floor(uv), dFdx(uv), dFdy(uv));
+}
+
 void main()
 {
-  vec4 t = texture(image, v_uv);
-  float lum = max(t.r, max(t.g, t.b));
-  float a = mix(t.a, lum, alphaFix.z);
+  vec4 t = sample_wrap(v_uv);
+  float a = t.a;
   a = (a < alphaFix.x) ? 0.0 : pow(a, alphaFix.y);
   a *= clamp(v_col.a, 0.0, 1.0) * refrParam.y;
-  vec3 src = mix(vec3(1.0), t.rgb, refrParam.x) * v_col.rgb;
-  fragColor = vec4(mix(vec3(1.0), src, a), 1.0);
+  if (refrParam.x > 1.5) {
+    // 补光层：颜色为超出部分，覆盖度经加法混合的源 alpha 生效
+    fragColor = vec4(v_col.rgb, a);
+    return;
+  }
+  vec3 m = (refrParam.x > 0.5) ? vec3(1.0) + v_col.rgb * a
+                               : mix(vec3(1.0), v_col.rgb, a);
+  fragColor = vec4(m, 1.0);
 }
 """
 
@@ -1812,6 +2165,157 @@ def _refraction_shader():
     return _REFR_SHADER or None
 
 
+#: 带流动贴图的折射 shader：从读回的背后画面按流向偏移采样。
+_DIST_SHADER = None
+_DIST_SHADER_KEEP = []
+
+#: distortionType → 位移倍率，单位为视口高度 / (强度 × p × |f|)。
+#: 0 档按实机网格截图估算，1 档约为 0 档的 6 倍；2 档（方向模糊）的采样跨度沿用 1 档。
+_DISTORT_SCALE = {0: 0.075, 1: 0.45, 2: 0.45}
+#: 方向模糊沿流向的采样数
+_DISTORT_BLUR_TAPS = 7
+
+_DIST_VERT_SRC = """
+void main()
+{
+  v_uv = uv;
+  v_col = color;
+  v_luv = luv;
+  v_flowoff = flowoff;
+  gl_Position = ModelViewProjectionMatrix * vec4(pos, 1.0);
+}
+"""
+
+#: 流向按局部 UV 采样后换算到屏幕方向，长度只取决于 |f|，与渲染体在屏幕上多大无关。
+#: 位移 = 倍率 × 强度 × p × |f|（视口高度为单位），p 与两层交叠同 flowmap shader。
+#: ``distParam`` = (distortionType, alphaBlend, 倍率, 未使用)；
+#: ``screenRect`` = 视口 (x, y, 宽, 高)。输出 = 背后画面采样 × 颜色，覆盖度取贴图 alpha，
+#: 由 ALPHA / ADDITIVE 混合完成两种档位。alphaBlend 按线性把未畸变的背景混回，1 时各半。
+_DIST_FRAG_SRC = """
+vec4 sample_wrap(vec2 uv)
+{
+  return textureGrad(image, uv - floor(uv), dFdx(uv), dFdy(uv));
+}
+
+// 视口帧缓冲为 sRGB 格式：读回的是编码值，写入时会再编码一次，须先解码为线性
+vec3 scene_at(vec2 suv)
+{
+  vec3 c = clamp(texture(sceneTex, clamp(suv, vec2(0.0), vec2(1.0))).rgb, 0.0, 1.0);
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+
+vec3 displaced(vec2 suv, vec2 d)
+{
+  if (distParam.x > 1.5) {
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < BLUR_TAPS; i++) {
+      acc += scene_at(suv - d * (float(i) / float(BLUR_TAPS - 1) - 0.5));
+    }
+    return acc / float(BLUR_TAPS);
+  }
+  return scene_at(suv - d);
+}
+
+void main()
+{
+  vec4 t = sample_wrap(v_uv);
+  float a = t.a;
+  a = (a < alphaFix.x) ? 0.0 : pow(a, alphaFix.y);
+  a *= clamp(v_col.a, 0.0, 1.0) * refrParam.y;
+
+  vec2 f = texture(flowTex, v_luv).rg * 2.0 - 1.0;
+  f.y = -f.y;
+  // 局部 UV 方向 → 屏幕像素方向：对 d(luv)/d(像素) 求逆
+  vec2 jx = dFdx(v_luv);
+  vec2 jy = dFdy(v_luv);
+  float det = jx.x * jy.y - jy.x * jx.y;
+  vec2 dir = vec2(0.0);
+  if (abs(det) > 1e-12) {
+    vec2 px = vec2(jy.y * f.x - jy.x * f.y, -jx.y * f.x + jx.x * f.y) / det;
+    float l = length(px);
+    if (l > 0.0) {
+      dir = px / l * length(f);
+    }
+  }
+  // 以视口高度为单位 → 屏幕 UV
+  vec2 unit = dir * distParam.z * v_flowoff.x * vec2(screenRect.w / screenRect.z, 1.0);
+  vec2 suv = (gl_FragCoord.xy - screenRect.xy) / screenRect.zw;
+
+  vec3 bg;
+  if (v_flowoff.w > 0.5) {
+    float p0 = fract(v_flowoff.z);
+    float p1 = fract(v_flowoff.z + 0.5);
+    bg = mix(displaced(suv, unit * p1), displaced(suv, unit * p0), 1.0 - abs(p0 * 2.0 - 1.0));
+  } else {
+    bg = displaced(suv, unit * v_flowoff.z);
+  }
+  bg = mix(bg, scene_at(suv), 0.5 * clamp(distParam.y, 0.0, 1.0));
+  fragColor = vec4(bg * v_col.rgb, a);
+}
+"""
+
+
+def _distortion_shader():
+    """带流动贴图的折射 shader；建不出来返回 None（调用方退回不位移的乘法）。"""
+    global _DIST_SHADER
+    if _DIST_SHADER is not None:
+        return _DIST_SHADER or None
+    try:
+        import gpu
+        iface = gpu.types.GPUStageInterfaceInfo("efx_dist_iface")
+        iface.smooth("VEC2", "v_uv")
+        iface.smooth("VEC4", "v_col")
+        iface.smooth("VEC2", "v_luv")
+        iface.smooth("VEC4", "v_flowoff")
+        info = gpu.types.GPUShaderCreateInfo()
+        info.push_constant("MAT4", "ModelViewProjectionMatrix")
+        info.push_constant("VEC3", "alphaFix")
+        info.push_constant("VEC2", "refrParam")
+        info.push_constant("VEC4", "distParam")
+        info.push_constant("VEC4", "screenRect")
+        info.sampler(0, "FLOAT_2D", "image")
+        info.sampler(1, "FLOAT_2D", "flowTex")
+        info.sampler(2, "FLOAT_2D", "sceneTex")
+        info.vertex_in(0, "VEC3", "pos")
+        info.vertex_in(1, "VEC2", "uv")
+        info.vertex_in(2, "VEC4", "color")
+        info.vertex_in(3, "VEC2", "luv")
+        info.vertex_in(4, "VEC4", "flowoff")
+        info.vertex_out(iface)
+        info.fragment_out(0, "VEC4", "fragColor")
+        info.vertex_source(_DIST_VERT_SRC)
+        info.fragment_source(_DIST_FRAG_SRC.replace("BLUR_TAPS", str(_DISTORT_BLUR_TAPS)))
+        _DIST_SHADER = gpu.shader.create_from_info(info)
+        _DIST_SHADER_KEEP[:] = [iface, info]
+    except Exception:
+        _DIST_SHADER = False
+    return _DIST_SHADER or None
+
+
+#: 读回背后画面用的缓冲，按视口尺寸复用
+_SCENE_BUF = {}
+
+
+def _grab_scene():
+    """读回当前帧缓冲作为背后画面，返回 (GPUTexture, 视口矩形)；失败返回 None。"""
+    try:
+        import gpu
+        fb = gpu.state.active_framebuffer_get()
+        x, y, w, h = gpu.state.viewport_get()
+        if w <= 0 or h <= 0:
+            return None
+        buf = _SCENE_BUF.get((w, h))
+        if buf is None:
+            _SCENE_BUF.clear()
+            buf = gpu.types.Buffer("FLOAT", w * h * 4)
+            _SCENE_BUF[(w, h)] = buf
+        fb.read_color(x, y, w, h, 4, 0, "FLOAT", data=buf)
+        tex = gpu.types.GPUTexture((w, h), format="RGBA16F", data=buf)
+    except Exception:
+        return None
+    return tex, (float(x), float(y), float(w), float(h))
+
+
 #: flowmap shader 在采样前偏移主贴图 UV。
 _FLOW_SHADER = None
 _FLOW_SHADER_KEEP = []
@@ -1828,31 +2332,55 @@ void main()
 }
 """
 
-#: flowmap 按局部 UV 采样；其偏移量已在 CPU 侧换算到当前贴图格。
+#: flowmap 按局部 UV 采样；其偏移量已在 CPU 侧换算到当前贴图格。流动矢量的 G 以贴图像素
+#: 向下为正，而 v 向上为正，y 分量须取反。
+#: ``v_flowoff`` = (x 量, y 量, 相位, 循环标记)。循环时两层相位错开半轮各采样一次，按三角波
+#: 权重混合：一层回绕时权重为 0，另一层权重为 1，因此没有跳变。
 _FLOW_FRAG_SRC = """
 void main()
 {
   vec2 f = texture(flowTex, v_luv).rg * 2.0 - 1.0;
-  vec4 t = texture(image, v_uv + f * v_flowoff);
+  f.y = -f.y;
+  // 整张贴图按重复平铺（UVCONTROL 滚动），flowmap 位移越界才夹边
+  vec2 uv = v_uv - floor(v_uv);
+  vec2 gx = dFdx(v_uv);
+  vec2 gy = dFdy(v_uv);
+  vec4 t;
+  if (v_flowoff.w > 0.5) {
+    float p0 = fract(v_flowoff.z);
+    float p1 = fract(v_flowoff.z + 0.5);
+    vec4 t0 = textureGrad(image, uv - f * v_flowoff.xy * p0, gx, gy);
+    vec4 t1 = textureGrad(image, uv - f * v_flowoff.xy * p1, gx, gy);
+    t = mix(t1, t0, 1.0 - abs(p0 * 2.0 - 1.0));
+  } else {
+    t = textureGrad(image, uv - f * v_flowoff.xy * v_flowoff.z, gx, gy);
+  }
   vec3 rgb;
-  float lum;
+  float a = t.a;
   if (fireLerp >= 0.0) {
+    // 烟雾取 R→B、覆盖取 A→B，按 lerpAlphaToBlue 切换；火焰所在处始终不透明
     float fireMask = t.g;
-    float smokeMask = t.r * mix(t.a, t.b, fireLerp);
-    lum = max(fireMask, smokeMask);
+    float smokeMask = mix(t.r, t.b, fireLerp);
+    a = max(fireMask, mix(t.a, t.b, fireLerp));
     rgb = v_col.rgb * fireMask + v_col2.rgb * smokeMask;
   } else if (waterLerp >= 0.0) {
-    float sheetMask = mix(t.a, t.b, waterLerp);
-    float specMask = t.r * t.g * t.a;
-    lum = max(sheetMask, specMask);
+    // 两层遮罩都已含 alpha，不透明度取两者较大者
+    float sheetMask = t.a * mix(t.g, t.b, waterLerp);
+    float specMask = t.r * t.a;
+    a = max(sheetMask, specMask);
     rgb = v_col.rgb * sheetMask + v_col2.rgb * specMask;
   } else {
-    lum = max(t.r, max(t.g, t.b));
     rgb = t.rgb * v_col.rgb;
   }
-  float a = mix(t.a, lum, alphaFix.z);
   a = (a < alphaFix.x) ? 0.0 : pow(a, alphaFix.y);
-  fragColor = vec4(rgb, a * v_col.a);
+  a *= v_col.a;
+  if (blendOut > 1.5) {
+    fragColor = vec4(mix(vec3(1.0), rgb, clamp(a, 0.0, 1.0)), 1.0);
+  } else if (blendOut > 0.5) {
+    fragColor = vec4(max(vec3(0.0), 1.0 - rgb * a), 1.0);
+  } else {
+    fragColor = vec4(rgb, a);
+  }
 }
 """
 
@@ -1869,12 +2397,13 @@ def _flow_shader():
         iface.smooth("VEC4", "v_col")
         iface.smooth("VEC4", "v_col2")
         iface.smooth("VEC2", "v_luv")
-        iface.smooth("VEC2", "v_flowoff")
+        iface.smooth("VEC4", "v_flowoff")
         info = gpu.types.GPUShaderCreateInfo()
         info.push_constant("MAT4", "ModelViewProjectionMatrix")
         info.push_constant("VEC3", "alphaFix")
         info.push_constant("FLOAT", "fireLerp")
         info.push_constant("FLOAT", "waterLerp")
+        info.push_constant("FLOAT", "blendOut")
         info.sampler(0, "FLOAT_2D", "image")
         info.sampler(1, "FLOAT_2D", "flowTex")
         info.vertex_in(0, "VEC3", "pos")
@@ -1882,7 +2411,7 @@ def _flow_shader():
         info.vertex_in(2, "VEC4", "color")
         info.vertex_in(3, "VEC4", "col2")
         info.vertex_in(4, "VEC2", "luv")
-        info.vertex_in(5, "VEC2", "flowoff")
+        info.vertex_in(5, "VEC4", "flowoff")
         info.vertex_out(iface)
         info.fragment_out(0, "VEC4", "fragColor")
         info.vertex_source(_FLOW_VERT_SRC)
@@ -1913,6 +2442,7 @@ def _tex_shader():
         info.push_constant("VEC3", "alphaFix")
         info.push_constant("FLOAT", "fireLerp")
         info.push_constant("FLOAT", "waterLerp")
+        info.push_constant("FLOAT", "blendOut")
         info.sampler(0, "FLOAT_2D", "image")
         info.vertex_in(0, "VEC3", "pos")
         info.vertex_in(1, "VEC2", "uv")
@@ -1927,6 +2457,134 @@ def _tex_shader():
     except Exception:
         _TEX_SHADER = False
     return _TEX_SHADER or None
+
+
+#: 带 AlphaMap 遮罩的网格 shader 状态。
+_MASK_SHADER = None
+_MASK_SHADER_KEEP = []
+
+_MASK_VERT_SRC = """
+void main()
+{
+  v_uv = uv;
+  v_muv = muv;
+  v_col = color;
+  v_col2 = col2;
+  gl_Position = ModelViewProjectionMatrix * vec4(pos, 1.0);
+}
+"""
+
+
+def _mask_frag_src():
+    """在贴图 shader 的基础上加材质流动贴图与遮罩。
+
+    流动贴图分别按主贴图 UV、遮罩 UV 采样，沿用渲染体 flowmap 的模型（材质这组的单位为推测）：
+    一层采样 = UV − 强度 × p × f，f = RG × 2 − 1、y 取反；两层相位错开半轮、按三角波权重交叠，
+    p 每秒推进 speed 轮，速度为 0 时只剩 p = 0.5 那层。遮罩 R 通道乘进不透明度。
+    ``meshFlow`` = (主贴图扭曲强度, 遮罩扭曲强度)，``meshPhase`` = (主贴图相位, 遮罩相位)；
+    没有遮罩或流动贴图时绑定白图、强度为 0。
+    """
+    helper = """
+vec4 mask_wrap(vec2 uv)
+{
+  return textureGrad(maskTex, uv - floor(uv), dFdx(uv), dFdy(uv));
+}
+
+vec4 flow_wrap(vec2 uv)
+{
+  return textureGrad(flowTex, uv - floor(uv), dFdx(uv), dFdy(uv));
+}
+
+vec2 flow_dir(vec2 uv)
+{
+  vec2 f = flow_wrap(uv).rg * 2.0 - 1.0;
+  f.y = -f.y;
+  return f;
+}
+
+vec4 flow_main(vec2 uv)
+{
+  if (meshFlow.x == 0.0) {
+    return sample_wrap(uv);
+  }
+  vec2 f = flow_dir(uv) * meshFlow.x;
+  float p0 = fract(meshPhase.x);
+  float p1 = fract(meshPhase.x + 0.5);
+  return mix(sample_wrap(uv - f * p1), sample_wrap(uv - f * p0), 1.0 - abs(p0 * 2.0 - 1.0));
+}
+
+vec4 flow_mask(vec2 uv)
+{
+  if (meshFlow.y == 0.0) {
+    return mask_wrap(uv);
+  }
+  vec2 f = flow_dir(uv) * meshFlow.y;
+  float p0 = fract(meshPhase.y);
+  float p1 = fract(meshPhase.y + 0.5);
+  return mix(mask_wrap(uv - f * p1), mask_wrap(uv - f * p0), 1.0 - abs(p0 * 2.0 - 1.0));
+}
+"""
+    src = _FRAG_SRC.replace("void main()", helper + "\nvoid main()", 1)
+    src = src.replace("  vec4 t = sample_wrap(v_uv);",
+                      "  vec4 t = flow_main(v_uv);", 1)
+    return src.replace(
+        "  a = (a < alphaFix.x)",
+        "  a *= flow_mask(v_muv).r;\n"
+        "  a = (a < alphaFix.x)", 1)
+
+
+def _mask_shader():
+    """网格底色与遮罩分用两套 UV、带 mrl3 flowmap 的贴图 shader；建不出来返回 None。"""
+    global _MASK_SHADER
+    if _MASK_SHADER is not None:
+        return _MASK_SHADER or None
+    try:
+        import gpu
+        iface = gpu.types.GPUStageInterfaceInfo("efx_sim_mask_iface")
+        iface.smooth("VEC2", "v_uv")
+        iface.smooth("VEC2", "v_muv")
+        iface.smooth("VEC4", "v_col")
+        iface.smooth("VEC4", "v_col2")
+        info = gpu.types.GPUShaderCreateInfo()
+        info.push_constant("MAT4", "ModelViewProjectionMatrix")
+        info.push_constant("VEC3", "alphaFix")
+        info.push_constant("FLOAT", "fireLerp")
+        info.push_constant("FLOAT", "waterLerp")
+        info.push_constant("FLOAT", "blendOut")
+        info.push_constant("VEC2", "meshFlow")
+        info.push_constant("VEC2", "meshPhase")
+        info.sampler(0, "FLOAT_2D", "image")
+        info.sampler(1, "FLOAT_2D", "maskTex")
+        info.sampler(2, "FLOAT_2D", "flowTex")
+        info.vertex_in(0, "VEC3", "pos")
+        info.vertex_in(1, "VEC2", "uv")
+        info.vertex_in(2, "VEC4", "color")
+        info.vertex_in(3, "VEC4", "col2")
+        info.vertex_in(4, "VEC2", "muv")
+        info.vertex_out(iface)
+        info.fragment_out(0, "VEC4", "fragColor")
+        info.vertex_source(_MASK_VERT_SRC)
+        info.fragment_source(_mask_frag_src())
+        _MASK_SHADER = gpu.shader.create_from_info(info)
+        _MASK_SHADER_KEEP[:] = [iface, info]
+    except Exception:
+        _MASK_SHADER = False
+    return _MASK_SHADER or None
+
+
+#: 分通道 shader 缺遮罩 / flowmap 时绑定的 1×1 白图
+_WHITE_TEX = []
+
+
+def _white_texture():
+    if not _WHITE_TEX:
+        try:
+            import gpu
+            buf = gpu.types.Buffer("FLOAT", 4, [1.0, 1.0, 1.0, 1.0])
+            _WHITE_TEX.append(gpu.types.GPUTexture((1, 1), format="RGBA16F", data=buf))
+        except Exception:
+            return None
+    return _WHITE_TEX[0]
 
 
 def _gpu_texture(name):
@@ -1944,12 +2602,34 @@ def _gpu_texture(name):
         tex = gpu.texture.from_image(img)
     except Exception:
         return None
+    _tex_sampling(tex)
     _GPU_TEX[name] = tex
     return tex
 
 
+def _tex_sampling(tex):
+    """预览贴图统一的采样设置。"""
+    if hasattr(tex, "mipmap_mode"):
+        # 缩小采样时取 mip 层级，变模糊而非出锯齿
+        try:
+            tex.mipmap_mode(use_mipmap=True, use_filter=True)
+        except Exception:
+            pass
+    if hasattr(tex, "extend_mode"):
+        # 越界取边缘像素，与游戏中 flowmap 位移一致；UV 的整张平铺由 shader 自行回绕
+        try:
+            tex.extend_mode("EXTEND")
+        except Exception:
+            pass
+
+
 def _clear_refraction_shader():
-    global _REFR_SHADER, _FLOW_SHADER
+    global _REFR_SHADER, _FLOW_SHADER, _MASK_SHADER, _DIST_SHADER
+    _DIST_SHADER = None
+    _DIST_SHADER_KEEP[:] = []
+    _SCENE_BUF.clear()
+    _MASK_SHADER = None
+    _MASK_SHADER_KEEP[:] = []
     _REFR_SHADER = None
     _REFR_SHADER_KEEP[:] = []
     _FLOW_SHADER = None
@@ -1958,13 +2638,30 @@ def _clear_refraction_shader():
 
 def _clear_tex_cache():
     _GPU_TEX.clear()
-    _TEX_ALPHA_USABLE.clear()
+    _MESH_MAT_INFO.clear()
+
+
+def reset_resources():
+    """清空贴图、.uvs 与网格缓存，下个 tick 按磁盘重建；返回缓存中引用过的图像名。"""
+    names = set(_MAT_TEX_CACHE.values()) | set(_FLOW_TEX_CACHE.values())
+    for info in _MESH_MAT_INFO.values():
+        names.update(info.get(k) or "" for k in ("albedo", "emissive_img", "mask", "flow"))
+    names.discard("")
+    _clear_tex_cache()
+    _clear_material_cache()
+    _clear_flow_cache()
+    _UVS_HOST_CACHE.clear()
+    _P["mesh_cache"] = {}
+    _P["dirty"] = True
+    _P["needs_items"] = True
+    return names
 
 
 def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
                    line_colors):
     """将一个 track 的渲染项装配到按绘制状态分组的顶点桶。"""
     from ..efx_format.sim.state import RenderItem as _RenderItem
+    import copy as _copy
 
     items = tr.get("items") or ()
     rows = tr.get("ref_rows")
@@ -1972,7 +2669,7 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
     if rows is None or entry is None:
         return
     r0, r1, r2 = rows
-    show_shape = bool(getattr(scene, "efx_sim_show_shape", False))
+    show_shape = bool(getattr(scene, "efx_sim_show_shape", True))
     if not items and not show_shape:
         return          # 没粒子也没要画形状 → 后面那一堆准备工作全省了
 
@@ -1998,6 +2695,9 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
 
     right, up = _camera_axes(rv3d)
     view_dir = _view_direction(rv3d)
+    cam_pos = _camera_position(rv3d)
+    #: 正交视图没有真正的相机点，视线取固定的视图方向
+    persp = bool(getattr(rv3d, "is_perspective", True))
     #: 条带批量路径常量；无 numpy 时使用 Python 兜底。
     np_ctx = _ribbon_np_ctx(rows, view_dir)
 
@@ -2013,53 +2713,64 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
         return got
 
     def _flow_of(it, tex):
-        """这一项的 (flowmap 贴图名, 位移量)；不该走 flowmap 就 ("", 0.0)。
+        """这一项的 (flowmap 贴图名, (强度, 相位, 循环标记))；不该走 flowmap 就 ("", None)。
 
         没有序列帧贴图就没有可推的 UV，直接不走——`use_tex` 关掉时同理。
         """
         if not tex or not flow_images:
-            return "", 0.0
+            return "", None
         amt = it.extra.get("flowmap")
         if not amt:
-            return "", 0.0
+            return "", None
         name = flow_images.get(it.extra.get("entry_key"), root_flow)
         if not name or _gpu_texture(name) is None:
-            return "", 0.0
-        return name, float(amt) * flow_gain
+            return "", None
+        return name, (float(amt) * flow_gain,
+                      float(it.extra.get("flowmap_phase", 0.0)),
+                      1.0 if it.extra.get("flowmap_loop") else 0.0)
 
-    def _bucket_for(it, tex, flow_tex=""):
+    def _bucket_for(it, tex, flow_tex="", after=False, dist=None, mask="", prio=0):
         """返回 `(桶 key, 桶)`。key = (绘制次序, 混合模式, 贴图, alpha 修正, 流动贴图,
-        RGBFIRE/RGBWATER 通道混合系数)。
+        RGBFIRE/RGBWATER 通道混合系数, 网格分通道参数)。
+        网格分通道参数为 (遮罩, mrl3 flowmap, (主贴图扭曲强度, 遮罩扭曲强度))，其余为 ""。`after` 让这一项排在同一 Entry 的其余桶之后。
+
+        绘制次序：粒子为 (根集合名, efx_index, 0, 0, 0, efx_index, after)；网格传入 `dist`（实例
+        沿视线的深度）与 `prio`（mrl3 优先级），为 (根集合名, efx_index, 1, 优先级, −深度,
+        efx_index, after)。装配时同一文件的网格整组先按优先级、再按深度由远到近排，见
+        `_draw_order_key`。
 
         次序键放最前面：完全重合的面片谁盖谁由绘制顺序决定（粒子不写深度），而实机
         是按 entry 在文件里的排布定的，所以桶必须能按它排序，见 `entry_order`。
 
         alpha 修正（ALPHACORRECTION）、RGBFIRE 的 `fireLerp`、RGBWATER 的
-        `waterLerp` 都是 shader 的 push constant，逐 draw 生效，所以都必须进 key，
+        `waterLerp`（折射项为 distortionType 与 alphaBlend）都是 shader 的 push constant，逐 draw 生效，所以都必须进 key，
         否则同一个 shader 程序画完其中一种的桶又画别的桶时会沿用上一次的取值。
         都是**逐 entry**的，一个场景里就那么几种取值，分桶开销可忽略。
         """
         mode = it.blend
-        if mode == "MULTIPLY":
-            # 折射是整条通道的性质（REFRACTION 覆盖渲染体自己的 blendMode，实机
-            # 确认），不该被「强制混合模式」那个调试开关顶掉
+        if mode in _REFRACT_MODES or mode == "REFRACT_GLOW":
+            # 折射是整条通道的性质，不该被「强制混合模式」那个调试开关顶掉
             pass
         elif blend != "AUTO":
             mode = blend
-        if mode not in ("ALPHA", "ADDITIVE", "MULTIPLY"):
+        if mode not in _BLEND_MODES:
             mode = "ALPHA"
         low, gamma = it.extra.get("alpha_fix") or (0.0, 1.0)
-        if luma_mode == "auto":
-            luma = 0.0 if _texture_alpha_is_usable(tex) else 1.0
-        else:
-            luma = 1.0 if luma_mode == "on" else 0.0
         # 两种双层通道模式互斥，关闭时使用通用贴图路径。
         fire_lerp = it.extra.get("rgbfire_lerp")
         fire_lerp = -1.0 if fire_lerp is None else fire_lerp
         water_lerp = it.extra.get("rgbwater_lerp")
         water_lerp = -1.0 if water_lerp is None else water_lerp
         lerp = (fire_lerp, water_lerp)
-        key = (_order_of(it), mode, tex, (low, gamma, luma), flow_tex, lerp)
+        if mode in _REFRACT_MODES:
+            # 折射不走双层通道，这一格改放 (distortionType, alphaBlend)
+            lerp = tuple(it.extra.get("refraction") or (0, 0.0))
+        root, idx = _order_of(it)
+        if dist is None:
+            order = (root, idx, 0, 0, 0.0, idx, int(after))
+        else:
+            order = (root, idx, 1, int(prio), -round(dist, 4), idx, int(after))
+        key = (order, mode, tex, (low, gamma, 0.0), flow_tex, lerp, mask)
         b = buckets.get(key)
         if b is None:
             # 贴图桶额外保存核心色、UV、numpy 网格分块及可选 flowmap 数据。
@@ -2074,6 +2785,11 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
     order_memo = {}
     track_order = tr.get("order") or ("", 0)
     mat_images = tr.get("mesh_images") or {}
+    mat_masks = tr.get("mesh_masks") or {}
+    mat_params = tr.get("mesh_params") or {}
+    mat_flows = tr.get("mesh_flows") or {}
+    #: 材质流动的时间轴取本 track 的模拟时间（秒）
+    sim_seconds = max(0, tr["sim"].frame) / (float(getattr(tr["sim"].config, "fps", 60)) or 60.0)
     flow_images = (tr.get("flow_images") or {}) if use_tex else {}
     emissive_images = (tr.get("emissive_images") or {}) if use_tex else {}
 
@@ -2083,7 +2799,6 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
         return name if (name and _gpu_texture(name) is not None) else ""
     root_flow = flow_images.get(tr["entry_name"], "")
     flow_gain = float(getattr(scene, "efx_sim_flowmap_gain", 1.0))
-    luma_mode = getattr(scene, "efx_sim_alpha_source", "auto")
     #: 折射预览增益；无贴图和贴图路径都应用它。
     refr_gain = float(getattr(scene, "efx_sim_refraction_gain", 1.0))
 
@@ -2103,11 +2818,45 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
                 if nm not in miss:
                     miss.append(nm)
             m0 = meshes[0] if meshes else None
-            # MATERIAL 指定贴图优先于绑定网格材质。
-            name = (mat_images.get(key) or _mesh_image_name(m0)) if use_tex else ""
+            # MATERIAL 指定贴图优先于绑定网格材质；此时 mrl3 的系数与自发光层不适用。
+            override = mat_images.get(key)
+            info = _mesh_mat_info(m0)
+            name = (override or info["albedo"]) if use_tex else ""
             if name and _gpu_texture(name) is None:
                 name = ""
-            got = (_mesh_tris_game_multi(meshes), name)
+            ename = "" if (override or not use_tex) else info["emissive_img"]
+            if ename and _gpu_texture(ename) is None:
+                ename = ""
+            factor = _NO_FACTOR if override else info["base"]
+            # MATERIAL 覆盖的参数优先于 mrl3
+            mp = mat_params.get(key) or {}
+            dop = float(mp.get("fDotOpacity", info["dot_opacity"]))
+            dot = (bool(dop), bool(mp.get("bDotInverse", info["dot_inverse"])), dop,
+                   float(mp.get("fDotOpacityFactor", info.get("dot_factor", 1.0))))
+            vtx_alpha = bool(mp.get("fVertexAlpha", info["vertex_alpha"]))
+            mask_uv2 = (not mp["bUseUVPrimaryAM"]) if "bUseUVPrimaryAM" in mp else info["mask_uv2"]
+            geom = _mesh_tris_game_multi(meshes)
+            # MATERIAL 覆盖的 Alpha 遮罩优先；只覆盖底色时 mrl3 的遮罩不再适用
+            mask = mat_masks.get(key) or ("" if override else info["mask"])
+            if mask and (not use_tex or _gpu_texture(mask) is None):
+                mask = ""
+            # MATERIAL 覆盖的流动贴图优先；只覆盖底色时 mrl3 的流动贴图不再适用
+            flow = mat_flows.get(key) or ("" if override else info["flow"])
+            if flow and (not use_tex or _gpu_texture(flow) is None):
+                flow = ""
+            flow_k = (float(mp.get("fFlowStrength", info["flow_k"][0])),
+                      float(mp.get("fSecondaryFlowStrength", info["flow_k"][1])))
+            speed = info.get("flow_speed") or (0.0, 0.0)
+            speed = (float(mp.get("fFlowSpeed", speed[0])),
+                     float(mp.get("fFlowSpeedSecondary", speed[1])))
+            # 分通道路径（mesh shader）：有遮罩或材质流动贴图，或网格带第二套 UV 时 uv1 / uv2 各管一套
+            dual = (bool(name) and geom[2] is not None
+                    and (bool(mask) or bool(flow) or geom[5] is not None))
+            mkey = ((mask, flow, flow_k if flow else (0.0, 0.0),
+                     (round(sim_seconds * speed[0], 4), round(sim_seconds * speed[1], 4)))
+                    if dual else None)
+            got = (geom, name, factor, ename, info["emissive"],
+                   vtx_alpha, dot, mkey, mask_uv2, info["priority"])
             mesh_memo[memo_key] = got
         return got
 
@@ -2117,13 +2866,17 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
         xf = it.extra.get("uv_xform")
         if not xf or not c:
             return c
+        if flip_v:
+            from ..efx_format.sim.behaviors.uvcontrol import flip_v_xform
+            xf = flip_v_xform(xf)
         su, sv, ou, ov = xf
         return tuple((u * su + ou, v * sv + ov) for (u, v) in c)
 
     def _layers_of(it, col, tex=""):
         """返回外缘和核心色；折射不使用双层染色，保留其亮度语义。"""
-        if it.blend == "MULTIPLY":
-            c = col if tex else _multiply_tint(col, refr_gain)
+        if it.blend in _REFRACT_MODES:
+            c = col if tex else _multiply_tint(col, refr_gain,
+                                              add=it.blend == "REFRACT_ADD")
             return c, c
         lay = it.extra.get("layers")
         if not lay:
@@ -2134,6 +2887,37 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
         b = _display_color((lay[1][0] * bt[0], lay[1][1] * bt[1], lay[1][2] * bt[2],
                             col[3]), hdr_mode)
         return a, b
+
+    def _refract_excess(it, c):
+        """折射倍数超过 1 的部分（RGBA）。
+
+        视口叠加层是 8 位缓冲，乘法混合的源色大于 1 会被截断，高亮折射（颜色 × 自发光
+        远大于 1）就会完全看不见。背景未知，按 _REFRACT_BG 估计：背景 × c ≈ 背景 × min(c, 1)
+        + _REFRACT_BG × (c − 1)。加法档（背景 × (1 + c)）的超出部分为 c。
+        """
+        add = it.blend == "REFRACT_ADD"
+        ex = [(v if add else v - 1.0) * _REFRACT_BG for v in c[:3]]
+        return (max(0.0, ex[0]), max(0.0, ex[1]), max(0.0, ex[2]), it.color[3])
+
+    def _emit_refract_excess(it, prgb, tex, corners, side):
+        """条带的折射补光，见 `_refract_excess`；`side` 为 None 时面向镜头。"""
+        # 折射不走双层通道，逐点颜色（刀光渐变 × 代表色）直接可用
+        src = prgb if prgb else [it.color[:3]] * len(it.points)
+        rows = [_refract_excess(it, c) for c in src]
+        a = it.color[3]
+        if not any(r[0] or r[1] or r[2] for r in rows):
+            return
+        e_it = _RenderItem(kind="RIBBON")
+        e_it.blend = "REFRACT_GLOW"
+        e_it.points = it.points
+        e_it.extra["entry_key"] = it.extra.get("entry_key")
+        _key, eb = _bucket_for(e_it, tex)
+        _emit_ribbon(eb[0], eb[1], eb[2], e_it, (0.0, 0.0, 0.0, a), size_mul, _world, view_dir,
+                     corners, col2s=eb[3], core=None,
+                     fixed_side=(None if side is None
+                                 else [_world_dir(d) for d in side] if isinstance(side, list)
+                                 else _world_dir(side)),
+                     row_colors=rows, row_t=it.extra.get("point_t"))
 
     def _world(v):
         """游戏坐标 → 世界坐标（过该 track 的参考矩阵）。"""
@@ -2176,7 +2960,7 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
             # 向下投射的贴花贴在地面（世界 Z=0）上，不跟随发射器高度。
             center = (center[0], center[1], 0.0)
         tex_name = _tex_of(it)
-        if it.blend == "MULTIPLY":
+        if it.blend in _MULTIPLY_MODES:
             # 乘法路径不能经过 HDR 映射，否则会丢失 brightness 语义。
             col = tuple(it.color)
         else:
@@ -2184,11 +2968,36 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
         kind = it.kind
 
         if kind == "RIBBON" and it.points:
-            key, b = _bucket_for(it, tex_name)
+            side = it.extra.get("side")
+            # 只有横向固定的条带（RIBBONBLADE 刀身）接 flowmap
+            flow_tex, flow_amt = _flow_of(it, tex_name) if side is not None else ("", None)
+            key, b = _bucket_for(it, tex_name, flow_tex)
             edge, core = _layers_of(it, col, tex_name)
             corners = _corners_of(it, tex_name)
             uv_scale = it.extra.get("uv_scale")
-            if uv_scale is not None and corners and b[2] is not None:
+            if side is not None:
+                # 横向固定的条带不进面向镜头的批量路径。
+                prgb = it.extra.get("point_rgb")
+                rows_c = None
+                if prgb and (not it.extra.get("layers") or it.blend in _REFRACT_MODES):
+                    # 逐点颜色与整条颜色同一套换算：乘法 / 折射不过 HDR 映射，折射再乘增益
+                    a = it.color[3]
+                    rows_c = [_layers_of(it, ((c[0], c[1], c[2], a) if it.blend in _MULTIPLY_MODES
+                                              else _display_color((c[0], c[1], c[2], a), hdr_mode)),
+                                         tex_name)[0]
+                              for c in prgb]
+                _emit_ribbon(b[0], b[1], b[2], it, edge, size_mul, _world, view_dir,
+                             corners, col2s=b[3], core=core,
+                             fixed_side=([_world_dir(d) for d in side] if isinstance(side, list)
+                                         else _world_dir(side)),
+                             row_colors=rows_c, row_t=it.extra.get("point_t"),
+                             luvs=b[5], flowoffs=b[6],
+                             flow_amt=flow_amt if flow_tex else None)
+                if it.blend in _REFRACT_MODES and not (flow_tex and tex_name):
+                    # 带流动贴图的折射读回背后画面、在 shader 里乘颜色，不受 8 位截断；
+                    # 只有乘法路径需要补光
+                    _emit_refract_excess(it, prgb, tex_name, corners, side)
+            elif uv_scale is not None and corners and b[2] is not None:
                 # 贴图缩放需要按重复边界切片，不进批量路径
                 _emit_ribbon_uv(b[0], b[1], b[2], it, edge, size_mul, _world,
                                 view_dir, corners, uv_scale, col2s=b[3], core=core)
@@ -2201,17 +3010,64 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
             else:
                 _emit_ribbon(b[0], b[1], b[2], it, edge, size_mul, _world,
                              view_dir, corners, col2s=b[3], core=core)
+            if side is None and it.blend in _REFRACT_MODES:
+                _emit_refract_excess(it, it.extra.get("point_rgb"), tex_name, corners, None)
         elif kind == "MESH":
             # 子实例按其所属 Entry 查询绑定网格。
-            geom, tex_name = _geom_of(it)
+            (geom, tex_name, factor, etex, efactor, vtx_a, dot, mkey, mask_uv2,
+             prio) = _geom_of(it)
+            mask_uv = mask_uv2 if mkey is not None else None
+            # 网格之间先按 mrl3 优先级，同级再按实例轴心（发射位置）沿视线的深度排序，与网格
+            # 几何本身在哪无关；不做深度遮挡。都相同时游戏里先后不稳定，预览退回 Entry 顺序
+            dist = sum((cam_pos[i] - center[i]) * view_dir[i] for i in range(3))
+            dot_op = ((cam_pos if persp else None), dot[1], view_dir, dot[2], dot[3]) if dot[0] else None
+            em = it.extra.get("emissive")
+            flat_emis = (not etex and em and max(em[0], em[1], em[2]) > 0.0
+                         and it.blend not in _MULTIPLY_MODES)
+            if factor != _NO_FACTOR or flat_emis:
+                # mrl3 的 BaseMapFactor 与底色贴图相乘，第 4 位是不透明度系数
+                c = it.color
+                c = (c[0] * factor[0], c[1] * factor[1], c[2] * factor[2],
+                     c[3] * factor[3])
+                if flat_emis:
+                    # 没有 EmissiveMap 时自发光按纯色整体叠加。底色是受光的反照率，不超过 1；
+                    # 预览没有光照，两者相加后再做 HDR 映射，否则高亮底色会盖掉自发光的色相
+                    c = (min(1.0, c[0]) + em[0] * efactor[0],
+                         min(1.0, c[1]) + em[1] * efactor[1],
+                         min(1.0, c[2]) + em[2] * efactor[2], c[3])
+                col = c if it.blend in _MULTIPLY_MODES else _display_color(c, hdr_mode)
             # 网格没有 UV 时无从采样流动贴图
-            flow_tex, flow_amt = (_flow_of(it, tex_name) if geom[2] is not None
-                                  else ("", 0.0))
-            _key, (bv, bc, bu, b2, bnp, blu, bfo) = _bucket_for(it, tex_name, flow_tex)
+            flow_tex, flow_amt = (_flow_of(it, tex_name) if (geom[2] is not None and mkey is None)
+                                  else ("", None))
+            uvc_amt = it.extra.get("flowmap")
+            if mkey is not None and mkey[1] and uvc_amt:
+                # 分通道路径：UVCONTROL 的 flowmap 组驱动材质流动贴图，同时扭曲底色与遮罩，
+                # 取代材质自身的强度与速度（作用层为推测）
+                amt = float(uvc_amt) * flow_gain
+                ph = round(float(it.extra.get("flowmap_phase", 0.0)), 4)
+                mkey = (mkey[0], mkey[1], (amt, amt), (ph, ph))
+            _key, (bv, bc, bu, b2, bnp, blu, bfo) = _bucket_for(it, tex_name, flow_tex,
+                                                                dist=dist, mask=mkey or "",
+                                                                prio=prio)
             edge, core = _layers_of(it, col, tex_name)
             _emit_mesh(bv, bc, bnp, it, edge, size_mul, rows, geom,
                        uvs=bu, col2s=b2, core=core, luvs=blu, flowoffs=bfo,
-                       flow_amt=flow_amt)
+                       flow_amt=flow_amt, vertex_alpha=vtx_a, dot_opacity=dot_op,
+                       mask_uv=mask_uv)
+            if etex and em and geom[2] is not None and max(em[0], em[1], em[2]) > 0.0:
+                # 自发光层：EmissiveMap × EmissiveMapFactor × 自发光色，叠加在底色层之上；
+                # 不透明度沿用底色层（含生命期渐隐与遮罩）
+                ec = (em[0] * efactor[0], em[1] * efactor[1], em[2] * efactor[2],
+                      it.color[3] * factor[3] * efactor[3] * em[3])
+                ec = _display_color(ec, hdr_mode)
+                eit = _copy.copy(it)
+                eit.blend = "ADDITIVE"
+                _key, (bv, bc, bu, b2, bnp, _l, _f) = _bucket_for(eit, etex, after=True,
+                                                                  dist=dist, mask=mkey or "",
+                                                                  prio=prio)
+                _emit_mesh(bv, bc, bnp, eit, ec, size_mul, rows, geom,
+                           uvs=bu, col2s=b2, core=ec, vertex_alpha=vtx_a, dot_opacity=dot_op,
+                           mask_uv=mask_uv)
         elif draw_mode in ("QUADS", "BOTH"):
             # 片尺寸与位置同为游戏单位，统一应用坐标换算。
             hw = max(1e-5, size_mul * abs(it.size.x) * _UNIT * 0.5)
@@ -2235,10 +3091,27 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
                 # flowmap 位移按当前序列格尺寸缩放。
                 us = [c[0] for c in corners]
                 vs = [c[1] for c in corners]
-                off = (flow_amt * (max(us) - min(us)),
-                       flow_amt * (max(vs) - min(vs)))
+                amt, ph, lap = flow_amt
+                if it.blend in _REFRACT_MODES:
+                    # 折射位移按屏幕计，不随序列格缩放
+                    off = (amt, amt, ph, lap)
+                else:
+                    off = (amt * (max(us) - min(us)), amt * (max(vs) - min(vs)), ph, lap)
                 blu.extend(_QUAD_LUV)
                 bfo.extend([off] * 6)
+            if it.blend in _REFRACT_MODES and not (flow_tex and tex_name):
+                ex = _refract_excess(it, it.color)
+                if ex[0] or ex[1] or ex[2]:
+                    g_it = _RenderItem(kind="PLANE")
+                    g_it.blend = "REFRACT_GLOW"
+                    g_it.extra["entry_key"] = it.extra.get("entry_key")
+                    _key, (gv, gc, gu, g2, _np, _lu, _fo) = _bucket_for(g_it, tex_name)
+                    gv.extend(_quad_verts(center, qr, qu, hw, hh))
+                    gc.extend([ex] * 6)
+                    if g2 is not None:
+                        g2.extend([ex] * 6)
+                    if gu is not None:
+                        gu.extend(_quad_uvs(corners))
             emis = it.extra.get("decal_emissive")
             etex = _emissive_of(it) if emis is not None else ""
             if etex:
@@ -2279,9 +3152,9 @@ def _collect_track(tr, scene, rv3d, buckets, points, point_colors, lines,
 _DRAW_KNOBS = ("efx_sim_particle_size", "efx_sim_draw_mode", "efx_sim_blend",
                "efx_sim_hdr_mode", "efx_sim_mesh_rot_space",
                "efx_sim_show_velocity", "efx_sim_uv_flip_v", "efx_sim_textured",
-               "efx_sim_alpha_source", "efx_sim_draw_order", "efx_sim_point_px",
+               "efx_sim_draw_order", "efx_sim_point_px",
                "efx_sim_ribbon_subdiv_max",
-               "efx_sim_refraction_tex", "efx_sim_refraction_gain",
+               "efx_sim_refraction_gain",
                "efx_sim_flowmap_gain", "efx_sim_show_shape")
 
 
@@ -2292,6 +3165,23 @@ def _draw_signature(scene, rv3d, trs):
             tuple(vm[i][j] for i in range(4) for j in range(4)),
             tuple(getattr(scene, k, None) for k in _DRAW_KNOBS),
             tuple(t.get("ref_rows") for t in trs))
+
+
+def _draw_order_key(buckets):
+    """桶的排序键：粒子按 Entry 顺序；同一文件的网格整组排在其中最靠前的 MESH Entry 处，
+    组内先按 mrl3 优先级从小到大，同级按离相机距离由远到近，再相同按 Entry 顺序。"""
+    anchor = {}
+    for k in buckets:
+        o = k[0]
+        if o[2]:
+            anchor[o[0]] = min(anchor.get(o[0], o[1]), o[1])
+
+    def key(k):
+        o = k[0]
+        if o[2]:
+            o = (o[0], anchor[o[0]]) + o[2:]
+        return (o,) + k[1:]
+    return key
 
 
 def _build_payload(scene, rv3d, trs):
@@ -2309,29 +3199,54 @@ def _build_payload(scene, rv3d, trs):
         return None
     tex_shader = _tex_shader()
     flow_shader = _flow_shader()
+    mask_shader = _mask_shader()
 
     # Alpha 与 Add 不可交换；默认保留 Entry 排序以决定重叠覆盖关系。
     if getattr(scene, "efx_sim_draw_order", "entry") == "entry":
-        order = sorted(buckets.keys())
+        order = sorted(buckets.keys(), key=_draw_order_key(buckets))
     else:
         order = sorted(buckets.keys(), key=lambda k: (k[1] == "ADDITIVE",))
 
     refr_shader = _refraction_shader()
-    refr_param = (0.0 if getattr(scene, "efx_sim_refraction_tex", "color") == "mask"
-                  else 1.0,
-                  float(getattr(scene, "efx_sim_refraction_gain", 1.0)))
+    dist_shader = _distortion_shader()
+    refr_gain = float(getattr(scene, "efx_sim_refraction_gain", 1.0))
     tris = []
     for key in order:
         bv, bc, bu, b2, bnp, blu, bfo = buckets[key]
         if not (bv or bnp):
             continue
-        _bo, mode, tex_name, fix, flow_name, lerp = key
+        _bo, mode, tex_name, fix, flow_name, lerp, mkey = key
+        bmu = None
         if bnp:
-            bv, bc, bu, b2, blu, bfo = _join_chunks(bv, bc, bu, b2, bnp, blu, bfo)
+            bv, bc, bu, b2, blu, bfo, bmu = _join_chunks(bv, bc, bu, b2, bnp, blu, bfo)
         tex = _gpu_texture(tex_name) if (bu is not None) else None
-        # 折射替换完整输出通道，优先于只偏移 UV 的 flowmap。
+        white = _white_texture() if mkey else None
+        if (mkey and bmu is not None and tex is not None and white is not None
+                and mask_shader is not None):
+            mask_name, mflow, fk, fphase = mkey
+            mtex = _gpu_texture(mask_name) or white
+            ftex = _gpu_texture(mflow) or white
+            tris.append((mode, mask_shader, (tex, mtex, ftex, fk, fphase), fix, lerp,
+                         batch_for_shader(mask_shader, "TRIS",
+                                          {"pos": bv, "uv": bu, "color": bc,
+                                           "col2": b2, "muv": bmu})))
+            continue
         ftex = (_gpu_texture(flow_name)
-                if (flow_name and blu is not None and mode != "MULTIPLY") else None)
+                if (flow_name and blu is not None) else None)
+        if (mode in _REFRACT_MODES and ftex is not None and tex is not None
+                and dist_shader is not None):
+            # 折射 + 流动贴图：背后画面按流向位移，流动贴图不再偏移主贴图 UV
+            dtype = int(lerp[0])
+            dist_param = (float(dtype), float(lerp[1]),
+                          _DISTORT_SCALE.get(dtype, _DISTORT_SCALE[0]), 0.0)
+            refr_param = (1.0 if mode == "REFRACT_ADD" else 0.0, refr_gain)
+            tris.append((mode, dist_shader, (tex, ftex), (fix, refr_param, dist_param), None,
+                         batch_for_shader(dist_shader, "TRIS",
+                                          {"pos": bv, "uv": bu, "color": bc,
+                                           "luv": blu, "flowoff": bfo})))
+            continue
+        if mode in _REFRACT_MODES:
+            ftex = None
         if ftex is not None and tex is not None and flow_shader is not None:
             tris.append((mode, flow_shader, (tex, ftex), fix, lerp,
                          batch_for_shader(flow_shader, "TRIS",
@@ -2339,9 +3254,20 @@ def _build_payload(scene, rv3d, trs):
                                            "col2": b2, "luv": blu,
                                            "flowoff": bfo})))
             continue
-        if mode == "MULTIPLY":
+        if mode == "REFRACT_GLOW":
+            # 折射补光：只取贴图 alpha 作覆盖度，贴图 RGB 不参与
+            if tex is not None and refr_shader is not None:
+                tris.append((mode, refr_shader, tex, (fix, (2.0, refr_gain)), None,
+                             batch_for_shader(refr_shader, "TRIS",
+                                              {"pos": bv, "uv": bu, "color": bc})))
+            else:
+                tris.append((mode, flat, None, None, None,
+                             batch_for_shader(flat, "TRIS", {"pos": bv, "color": bc})))
+            continue
+        if mode in _REFRACT_MODES:
             # 折射不使用双层通道混合；贴图 shader 不可用时回退整片乘法。
             if tex is not None and refr_shader is not None:
+                refr_param = (1.0 if mode == "REFRACT_ADD" else 0.0, refr_gain)
                 tris.append((mode, refr_shader, tex, (fix, refr_param), None,
                              batch_for_shader(refr_shader, "TRIS",
                                               {"pos": bv, "uv": bu, "color": bc})))
@@ -2355,6 +3281,8 @@ def _build_payload(scene, rv3d, trs):
                                           {"pos": bv, "uv": bu, "color": bc,
                                            "col2": b2})))
         else:
+            if mode in _BLEND_OUT:
+                bc = _flat_blend_colors(bc, mode)
             tris.append((mode, flat, None, None, None,
                          batch_for_shader(flat, "TRIS",
                                           {"pos": bv, "color": bc})))
@@ -2417,12 +3345,39 @@ def _draw():
 
     gpu.state.depth_test_set("LESS_EQUAL")
     gpu.state.depth_mask_set(False)      # 粒子间不写深度，仍受场景深度测试约束。
+    dist_shader = _DIST_SHADER or None
+    #: 背后画面在第一个位移折射桶之前读回一次，之后的桶共用
+    grabbed = None
     try:
         for mode, shader, tex, fix, lerp, batch in tris:
-            gpu.state.blend_set(mode)
+            if dist_shader is not None and shader is dist_shader:
+                if grabbed is None:
+                    grabbed = _grab_scene() or False
+                if not grabbed:
+                    continue
+                # 源色已是背后画面 × 颜色，按 Alpha / 加法正常混合
+                gpu.state.blend_set("ADDITIVE" if mode == "REFRACT_ADD" else "ALPHA")
+                shader.bind()
+                shader.uniform_sampler("image", tex[0])
+                shader.uniform_sampler("flowTex", tex[1])
+                shader.uniform_sampler("sceneTex", grabbed[0])
+                shader.uniform_float("alphaFix", fix[0])
+                shader.uniform_float("refrParam", fix[1])
+                shader.uniform_float("distParam", fix[2])
+                shader.uniform_float("screenRect", grabbed[1])
+                batch.draw(shader)
+                continue
+            gpu.state.blend_set(_GPU_BLEND.get(mode, mode))
             if tex is not None:
                 shader.bind()
-                if isinstance(tex, tuple):
+                if isinstance(tex, tuple) and len(tex) == 5:
+                    # 网格分通道：(主图, 遮罩, 材质流动贴图, 两个扭曲强度, 两个相位)
+                    shader.uniform_sampler("image", tex[0])
+                    shader.uniform_sampler("maskTex", tex[1])
+                    shader.uniform_sampler("flowTex", tex[2])
+                    shader.uniform_float("meshFlow", tex[3])
+                    shader.uniform_float("meshPhase", tex[4])
+                elif isinstance(tex, tuple):
                     # flowmap 使用主图与流动图两个采样器。
                     shader.uniform_sampler("image", tex[0])
                     shader.uniform_sampler("flowTex", tex[1])
@@ -2433,12 +3388,13 @@ def _draw():
                     shader.uniform_float("alphaFix", fix[0])
                     shader.uniform_float("refrParam", fix[1])
                 elif fix is not None:
-                    # (lowPass, contrast_gamma, lumaAsAlpha)。
+                    # (lowPass, contrast_gamma, 未使用)。
                     shader.uniform_float("alphaFix", fix)
                     if lerp is not None:
                         # 每次绑定均设置两个值，避免前一桶的 shader 状态泄漏。
                         shader.uniform_float("fireLerp", lerp[0])
                         shader.uniform_float("waterLerp", lerp[1])
+                    shader.uniform_float("blendOut", _BLEND_OUT.get(mode, 0.0))
             batch.draw(shader)
 
         overlay = "ADDITIVE" if blend == "ADDITIVE" else "ALPHA"
@@ -2518,12 +3474,26 @@ def _rebuild_if_dirty(scene):
     _P["acc"] = 0.0
 
 
+#: Duration=0 时的固定时长：开启挥砍 / 含无限寿命粒子
+_SWING_AUTO_FRAMES = 30
+_INDEFINITE_AUTO_FRAMES = 300
+
+
 def _resolve_duration(scene, sim=None):
-    """解析单次播放时长；自动模式下多 track 取最长建议值。"""
+    """解析单次播放时长。Duration=0 时：开启挥砍取 30 帧；含无限寿命粒子取 300 帧；
+    否则多 track 取最长建议值。"""
     d = int(getattr(scene, "efx_sim_duration", 0))
     if d > 0:
         return d
+    if getattr(scene, "efx_sim_swing_enable", False):
+        return _SWING_AUTO_FRAMES
     sims = [sim] if sim is not None else [t["sim"] for t in _P["tracks"]]
+    for s in sims:
+        try:
+            if s is not None and s.has_indefinite_life():
+                return _INDEFINITE_AUTO_FRAMES
+        except Exception:
+            pass
     best = 0
     for s in sims:
         if s is None:
@@ -2617,9 +3587,13 @@ def _tick(scene):
     speed = float(getattr(scene, "efx_sim_speed", 1.0))
     _P["acc"] += dt * fps * speed
 
+    swing = bool(getattr(scene, "efx_sim_swing_enable", False))
     steps = 0
     while _P["acc"] >= 1.0 and steps < 240:   # 单 tick 步数上限。
         for tr in _P["tracks"]:
+            if swing:
+                # 挥砍逐帧写入宿主：一个 tick 推进多帧时也是连续运动
+                _apply_swing_preview(tr, scene)
             tr["sim"].step()
         _P["acc"] -= 1.0
         steps += 1
@@ -2732,7 +3706,6 @@ class EFX_OT_sim_play(Operator):
             _P["timer"] = None
         _remove_handlers()
         _P["playing"] = False
-        _restore_all_bone_follow()
         _P["tracks"] = []
         _P["mesh_cache"] = {}
         _clear_tex_cache()
@@ -2759,7 +3732,6 @@ class EFX_OT_sim_stop(Operator):
         # modal 会在下一个 tick 完成剩余清理。
         _remove_handlers()
         _P["playing"] = False
-        _restore_all_bone_follow()
         _P["tracks"] = []
         _P["mesh_cache"] = {}
         _clear_tex_cache()
@@ -3016,11 +3988,6 @@ class EFX_PT_sim_playback(_SimSubPanel):
         box.label(text=T("sim.swing"), icon="CON_ROTLIKE")
         col = box.column(align=True)
         col.prop(scene, "efx_sim_swing_enable")
-        if getattr(scene, "efx_sim_swing_enable", False):
-            col.prop(scene, "efx_sim_swing_axis", text="Axis")
-            col.prop(scene, "efx_sim_swing_angle")
-            col.prop(scene, "efx_sim_swing_radius")
-            col.prop(scene, "efx_sim_swing_duration")
 
 
 class EFX_PT_sim_display(_SimSubPanel):
@@ -3106,38 +4073,24 @@ class EFX_PT_sim_unknowns(Panel):
         scene = context.scene
         layout.label(text=T("sim.calib_hint"), icon="INFO")
         col = layout.column(align=True)
-        col.prop(scene, "efx_sim_jitter_mode")
         # 已有稳定默认值的开关不在校准面板重复显示。
         col.prop(scene, "efx_sim_spawn_jitter")
-        col.prop(scene, "efx_sim_t3d_rot_sign")
         col.prop(scene, "efx_sim_material_slot")
-        col.prop(scene, "efx_sim_alpha_source")
-        col.prop(scene, "efx_sim_refraction_tex")
         col.prop(scene, "efx_sim_refraction_gain")
-        col.prop(scene, "efx_sim_flowmap_speed_unit")
-        col.prop(scene, "efx_sim_flowmap_phase")
         col.prop(scene, "efx_sim_flowmap_gain")
-        col.prop(scene, "efx_sim_oscillator_freq_unit")
         col.prop(scene, "efx_sim_blink_phase")
         col.prop(scene, "efx_sim_fade_depth_metric")
         col.prop(scene, "efx_sim_fade_cone_mode")
         col.prop(scene, "efx_sim_draw_order")
         col.prop(scene, "efx_sim_mesh_rot_space")
-        col.prop(scene, "efx_sim_rgb_tint")
         col.prop(scene, "efx_sim_hdr_mode")
-        col.prop(scene, "efx_sim_life_model")
         col.prop(scene, "efx_sim_a0_sample")
-        col.prop(scene, "efx_sim_timl_mode")
         col.prop(scene, "efx_sim_timl_interp")
         col.prop(scene, "efx_sim_rot_order")
         col.prop(scene, "efx_sim_age_during_delay")
-        col.prop(scene, "efx_sim_ribbon_length")
-        col.prop(scene, "efx_sim_ribbon_rigid_dir")
         # 仅保留仍需校准的 HOMING 选项。
-        col.prop(scene, "efx_sim_homing_compose")
         col.prop(scene, "efx_sim_homing_lateral_tilt")
         col.prop(scene, "efx_sim_parent_clock")
-        col.prop(scene, "efx_sim_color_range")
         col.prop(scene, "efx_sim_uvs_speed_unit")
         col.prop(scene, "efx_sim_uvs_once_span")
         col.prop(scene, "efx_sim_uvs_start_wrap")
@@ -3187,39 +4140,20 @@ def register():
         name="Speed", default=1.0, min=0.05, max=4.0, soft_min=0.1, soft_max=2.0,
         description="Playback speed multiplier (whole EFX frames are preserved at any speed)")
     S.efx_sim_duration = IntProperty(
-        name="Duration", default=0, min=0, soft_max=600,
-        description="Frames per cycle; 0 = auto (start delay + one burst cycle + one particle life). "
-                    "EFX emitters have no documented stop condition, so this is the player's call")
+        name="Duration", default=0, min=0, soft_max=600, update=_on_knob_changed,
+        description="Frames per cycle. 0 = auto: 30 frames while Simulate Swing is on, "
+                    "300 frames if any particle has an indefinite lifespan, otherwise start "
+                    "delay + all spawn rounds + one particle life")
     S.efx_sim_seed = IntProperty(
         name="Seed", default=0, update=_on_knob_changed,
         description="Base random seed; same seed replays identically")
 
     # ── 挥砍预览 ────────────────────────────────────────────────────────────
     S.efx_sim_swing_enable = BoolProperty(
-        name="Simulate Swing", default=False,
-        description="Sweep the entry back and forth on a synthetic arc while playing "
-                    "(this does not read any real bone animation). RIBBON/RIBBONBLADE "
-                    "trails are drawn from how far the host itself moved, not from "
-                    "particle velocity, so a still host never shows a trail - this is "
-                    "a stand-in for that motion when there is no rig to play. Preview "
-                    "only; mutes the entry's bone-follow constraint (if any) while active")
-    S.efx_sim_swing_axis = EnumProperty(
-        name="Swing axis",
-        items=[("X", "X", "Arc lies in the Y/Z plane"),
-               ("Y", "Y", "Arc lies in the Z/X plane"),
-               ("Z", "Z", "Arc lies in the X/Y plane")],
-        default="Z")
-    S.efx_sim_swing_angle = FloatProperty(
-        name="Swing angle", default=180.0, min=1.0, max=360.0, soft_max=270.0,
-        description="Total angle swept between the two extremes of the arc, in degrees")
-    S.efx_sim_swing_radius = FloatProperty(
-        name="Swing radius", default=1.0, min=0.0, soft_max=5.0,
-        description="Distance from the entry's rest position to the pivot it swings "
-                    "around, in meters")
-    S.efx_sim_swing_duration = FloatProperty(
-        name="Swing duration", default=0.35, min=0.05, soft_max=2.0,
-        description="Seconds for one sweep from one extreme to the other; the entry "
-                    "keeps swinging back and forth at this pace while enabled")
+        name="Simulate Swing", default=False, update=_on_knob_changed,
+        description="Swing the host 180 degrees counter-clockwise around its starting "
+                    "position, from right to left over the playback duration. A horizontal "
+                    "blade sweeps out a fan")
 
     # ── 显示 ─────────────────────────────────────────────────────────────────
     S.efx_sim_draw_mode = EnumProperty(
@@ -3230,8 +4164,8 @@ def register():
         default="QUADS")
     S.efx_sim_blend = EnumProperty(
         name="Blend",
-        items=[("AUTO", "From file", "Use each renderer's own blendMode "
-                                     "(BILLBOARD3D: 0=Alpha, 1=Additive)"),
+        items=[("AUTO", "From file", "Use each entry's own blend mode "
+                                     "(Shader Settings)"),
                ("ADDITIVE", "Force additive", "Override everything to additive"),
                ("ALPHA", "Force alpha", "Override everything to plain alpha")],
         default="AUTO")
@@ -3263,7 +4197,7 @@ def register():
                     "The simulation still advances every frame, so timing stays "
                     "exact; only the picture updates less often")
     S.efx_sim_show_shape = BoolProperty(
-        name="Emitter shape", default=False,
+        name="Emitter shape", default=True,
         description="Outline the region new particles are placed in "
                     "(EMITTERSHAPE3D). Drawn from the same reading the simulation "
                     "samples, so the outline and where particles actually appear "
@@ -3282,12 +4216,6 @@ def register():
                     "if the artwork shows up upside down")
 
     # ── 校准 ────────────────────────────────────────────────────────────────
-    S.efx_sim_jitter_mode = EnumProperty(
-        name="Jitter", update=_on_knob_changed,
-        items=[("onesided", "base + U[0, a]", "Confirmed: jitter is added on top of the static value"),
-               ("symmetric", "base + U[-a, a]", "Symmetric around the static value"),
-               ("gaussian", "base + N(0, a/2)", "Gaussian instead of uniform")],
-        default="onesided")
     # 新属性名避免旧场景保存的废弃值覆盖当前默认行为。
     S.efx_sim_hdr_mode = EnumProperty(
         name="Over-bright colours",
@@ -3302,31 +4230,6 @@ def register():
                 "in game, but without its tone mapping a high brightness turns "
                 "the whole sprite white")],
         default="preserve_hue")
-    S.efx_sim_alpha_source = EnumProperty(
-        name="Opacity from",
-        items=[("auto", "Auto",
-                "Per texture: use its alpha channel where that channel carries "
-                "something, and how bright the texture is where it does not - "
-                "flow and _BM textures have a flat alpha channel"),
-               ("on", "Brightness", "Always use how bright the texture is"),
-               ("off", "Alpha channel", "Always use the texture's alpha channel")],
-        default="auto")
-    S.efx_sim_flowmap_speed_unit = EnumProperty(
-        name="Flowmap speed", update=_on_knob_changed,
-        items=[("per_second", "Per second",
-                "The stored speed is how many flow cycles pass in a second"),
-               ("per_frame", "Per frame",
-                "The stored speed is how many flow cycles pass in a single frame")],
-        default="per_second")
-    S.efx_sim_oscillator_freq_unit = EnumProperty(
-        name="Noise/Blink frequency", update=_on_knob_changed,
-        items=[("hz", "Cycles per second",
-                "The stored frequency is how many full swings happen in a second"),
-               ("rad_per_second", "Radians per second",
-                "The stored frequency is an angle in radians covered each second"),
-               ("rad_per_frame", "Radians per frame",
-                "The stored frequency is an angle in radians covered each frame")],
-        default="hz")
     S.efx_sim_blink_phase = EnumProperty(
         name="Blink start", update=_on_knob_changed,
         items=[("zero", "From birth",
@@ -3348,24 +4251,6 @@ def register():
                ("width", "Fade width",
                 "Fade Cone Angle is how wide the fade is, counted from Cutoff Cone Angle")],
         default="outer")
-    S.efx_sim_flowmap_phase = EnumProperty(
-        name="Flowmap travel", update=_on_knob_changed,
-        items=[("cycle", "Cycles",
-                "Sweep back and forth over one flow cycle, so the distortion stays "
-                "bounded however long a particle lives"),
-               ("linear", "Keeps going",
-                "Let the distortion build up with age, so a pixel keeps drifting "
-                "the way the flowmap points")],
-        default="cycle")
-    S.efx_sim_refraction_tex = EnumProperty(
-        name="Refraction sprite",
-        items=[("color", "Tints the background",
-                "Multiply the background by the sprite's own colour, so the sprite "
-                "both shapes and tints the layer"),
-               ("mask", "Shapes it only",
-                "Use the sprite only to decide where the layer covers; its colour "
-                "stays out, so a white renderer colour leaves the background alone")],
-        default="mask")
     S.efx_sim_refraction_gain = FloatProperty(
         name="Refraction strength x", default=1.0, min=0.0, max=8.0,
         soft_min=0.0, soft_max=4.0,
@@ -3379,65 +4264,11 @@ def register():
         description="Magnifier on how far the flowmap pushes the sprite's pixels "
                     "around. 1.0 = the strength stored in the file; 0 = off, the "
                     "sprite stays still. Preview only")
-    S.efx_sim_homing_converge = EnumProperty(
-        name="Homing spiral",
-        items=[("linear", "Even spacing",
-                "Speed climbs by a fixed step, so the orbit widens by the same "
-                "amount every lap and starts off very tight"),
-               ("per_revolution", "Tightening",
-                "Speed closes a fixed fraction of what is left each lap, so the "
-                "spiral starts wide and the gaps shrink"),
-               ("instant", "No spiral",
-                "Jump straight to the target speed, so the orbit is its final "
-                "size from the first frame")],
-        default="linear")
-    S.efx_sim_homing_ramp_turns = FloatProperty(
-        name="Homing spiral laps", default=4.0, min=0.5, max=16.0,
-        description="How many laps the orbit takes to grow from the starting "
-                    "speed to the target speed. Only used by the even-spacing "
-                    "spiral. Preview only")
-    S.efx_sim_homing_ff_scale = EnumProperty(
-        name="Homing force field",
-        items=[("balanced", "Damped",
-                "The field slows the particle down every frame while a steady pull "
-                "brings its speed back up, so the orbit settles at a size that "
-                "climbs steeply as the scale approaches 1"),
-               ("per_frame", "Compounding",
-                "The force field's speed scale is applied again every frame, so "
-                "the particle keeps slowing down and its orbit tightens"),
-               ("output", "Flat",
-                "The speed scale is a constant slow-motion factor; the particle "
-                "keeps a steady speed while it is in the field")],
-        default="balanced")
     S.efx_sim_homing_ff_recover = FloatProperty(
         name="Homing field recovery", default=48.0, min=4.0, max=600.0,
         description="How many frames it takes a homing particle to pull its speed "
-                    "back up to the target speed after a force field has slowed it. "
+                    "back up to its full speed after a force field has slowed it. "
                     "Only used by the damped force field. Preview only")
-    S.efx_sim_homing_compose = EnumProperty(
-        name="Homing steering",
-        items=[("pursuit", "Steers the velocity",
-                "Homing turns whichever way the particle is already moving towards "
-                "its target, at the turn rate, and sets the speed. A Velocity 3D "
-                "starting speed throws the particles outwards first and homing "
-                "swings them back around"),
-               ("add", "Adds its own speed",
-                "Homing pulls straight at the target and that pull is added on top "
-                "of whatever else is driving the particle"),
-               ("override", "Replaces other speed",
-                "Homing alone decides the velocity every frame, so a Velocity 3D "
-                "starting speed has no visible effect")],
-        default="pursuit")
-    S.efx_sim_homing_axis_update = EnumProperty(
-        name="Homing orbit axis",
-        items=[("frozen", "Locked at arrival",
-                "The orbit keeps the plane it picked when the particle reached its "
-                "target, so every lap retraces the same circle"),
-               ("live", "Follows velocity",
-                "The sideways force is re-aimed from the current velocity every "
-                "frame, so an orbit that is not level slowly tips over the first "
-                "lap and then holds. Level orbits are identical either way")],
-        default="frozen")
     S.efx_sim_homing_lateral_tilt = FloatProperty(
         name="Homing lateral tilt", default=0.0, min=0.0, max=2.0,
         description="How far the sideways force that bends a homing particle into "
@@ -3446,29 +4277,6 @@ def register():
                     "squashes the swarm into a flat disc at full spread; higher "
                     "values keep more height. The swarm stays centred on its "
                     "target at any setting. Preview only")
-    S.efx_sim_homing_retarget = EnumProperty(
-        name="Homing orbit re-aim",
-        items=[("once_more", "Re-aim once",
-                "Turn again after the first full lap, then keep that orbit "
-                "forever. Matches footage: the particle swaps to a second orbit "
-                "of the same size and stays there"),
-               ("once", "Lock at arrival",
-                "Pick the orbit when the particle first reaches its target and "
-                "never change it"),
-               ("every_pass", "Re-aim every lap",
-                "Turn again after every lap. Ends up alternating between two "
-                "orbits forever")],
-        default="once")
-    S.efx_sim_homing_axial_falloff = FloatProperty(
-        name="Homing vertical squash", default=0.0, min=0.0, max=1.0,
-        description="How much of the speed along the vertical axis is dropped when "
-                    "a homing particle turns at its target. 0 = off, every particle "
-                    "orbits at the same radius and the swarm stays a sphere the "
-                    "whole cycle; above 0 shrinks the orbit of particles arriving "
-                    "along the vertical axis, flattening the swarm as it expands. "
-                    "Leave at 0 unless comparing: particles arriving straight down "
-                    "the vertical axis do keep circling in game, and this knob "
-                    "stops them dead at 1. Preview only")
     S.efx_sim_material_slot = EnumProperty(
         name="Mesh texture from",
         items=[("tAlbedoMap", "Material albedo",
@@ -3494,21 +4302,6 @@ def register():
                ("local", "Mesh local",
                 "Swap axes first, then turn it about its own Blender axes")],
         default="game")
-    S.efx_sim_rgb_tint = EnumProperty(
-        name="RGB tint", update=_on_knob_changed,
-        items=[("weighted", "Weighted",
-                "Blend the two layers by their own intensity and life weight"),
-               ("mix", "Even mix", "Blend the two layers equally"),
-               ("first", "Fire / Specular", "Use only the first layer's colour"),
-               ("second", "Smoke / Sheet", "Use only the second layer's colour")],
-        default="weighted")
-    S.efx_sim_t3d_rot_sign = EnumProperty(
-        name="Emitter spin direction", update=_on_knob_changed,
-        items=[("raw", "Raw", "Take the authored sign as-is (matches the game)"),
-               ("flip", "Flip",
-                "TRANSFORM3D's rotation velocity turns the emitter the opposite way "
-                "from the raw sign")],
-        default="raw")
     S.efx_sim_spawn_jitter = EnumProperty(
         name="Burst interval jitter", update=_on_knob_changed,
         items=[("per_burst", "Per burst",
@@ -3517,42 +4310,14 @@ def register():
                ("per_cycle", "Per cycle",
                 "Roll it once per cycle, so a whole cycle is evenly spaced")],
         default="per_burst")
-    S.efx_sim_t3d_vel_unit = EnumProperty(
-        name="Emitter velocity", update=_on_knob_changed,
-        items=[("per_second", "Per second",
-                "TRANSFORM3D's translation / rotation / scale velocities are amounts "
-                "per second; each frame advances by value / fps"),
-               ("per_frame", "Per frame",
-                "Amounts per frame (the behaviour before this was calibrated) - makes "
-                "the authored values come out about 60x too fast")],
-        default="per_second")
-    S.efx_sim_es3d_range = EnumProperty(
-        name="Spawn range", update=_on_knob_changed,
-        items=[("shell", "Offset / Size",
-                "Offset is the inner boundary, size is the thickness extending outwards, "
-                "so the outer boundary is offset + size. Same for every shape"),
-               ("minmax", "Min / Max",
-                "The reading the RE DTI names (RangeMinX/RangeMaxX) suggest. Kept for "
-                "comparison - it does not match how the game behaves")],
-        default="shell")
-    S.efx_sim_life_model = EnumProperty(
-        name="Lifetime", update=_on_knob_changed,
-        items=[("sum", "fadeIn + duration + fadeOut", "Total life is the sum of all three"),
-               ("duration", "duration is the total", "Fades are carved out of duration")],
-        default="sum")
     S.efx_sim_a0_sample = EnumProperty(
         name="TIML A0", update=_on_knob_changed,
         items=[("spawn", "Frozen at spawn", "Particle-level fields read A0 at their birth frame"),
                ("current", "Follows emitter time", "Particle-level fields re-read A0 every frame")],
         default="spawn")
-    S.efx_sim_timl_mode = EnumProperty(
-        name="TIML value", update=_on_knob_changed,
-        items=[("replace", "Replaces static", "Keyframe value replaces the static field"),
-               ("multiply", "Multiplies static", "Keyframe value scales the static field")],
-        default="replace")
     S.efx_sim_timl_interp = EnumProperty(
         name="Interpolation", update=_on_knob_changed,
-        items=[("native", "Per keyframe", "Use each keyframe's transition (QUAD/CUBIC fall back to linear)"),
+        items=[("native", "Per keyframe", "Use each keyframe's own interpolation"),
                ("linear", "Force linear", ""),
                ("constant", "Force hold", "")],
         default="native")
@@ -3563,43 +4328,7 @@ def register():
         default="forward")
     S.efx_sim_age_during_delay = BoolProperty(
         name="Age during spawn delay", default=False, update=_on_knob_changed,
-        description="Whether spawnWaitFrame still advances the particle's age")
-    S.efx_sim_ribbon_length = EnumProperty(
-        name="Ribbon length", update=_on_knob_changed,
-        items=[("frames", "One frame per subdivision",
-                "Trail-follow ribbons cover the last (subdiv-1) frames of movement, "
-                "so they get longer the faster they move; 'length' has no effect "
-                "(matches the game)"),
-               ("per_segment", "length x (subdiv-1)",
-                "Trail-follow ribbons get one 'length' per subdivision, so the strip "
-                "gets longer as you raise the subdivision count"),
-               ("total", "length is the whole strip",
-                "Trail-follow ribbons are 'length' long no matter the subdivision count")],
-        default="frames")
-    S.efx_sim_ribbon_rigid_dir = EnumProperty(
-        name="Ribbon Length direction", update=_on_knob_changed,
-        items=[("parent", "Turns with emitter",
-                "Shape set at spawn from baseAxis/rotationX-Y-Z, then turned along "
-                "with the emitter whenever PARENTOPTIONS follows its rotation "
-                "(matches the game)"),
-               ("velocity", "Current movement",
-                "The ribbon turns so the side that faces up at rest points along the "
-                "current movement - the particle's own first, falling back to the "
-                "emitter's movement if the particle itself isn't moving, holding the "
-                "last valid direction if both are still"),
-               ("static", "baseAxis + rotation",
-                "Fixed direction set once at spawn from baseAxis/rotationX-Y-Z; "
-                "never changes for the rest of the particle's life")],
-        default="parent")
-    S.efx_sim_color_range = EnumProperty(
-        name="Colour range", update=_on_knob_changed,
-        items=[("channel", "Per channel", "Every channel (alpha included) draws its own "
-                                          "value between Colour and Colour Range"),
-               ("shared", "Locked channels", "One random factor shared by all channels, "
-                                             "so the hue stays on the line between the two"),
-               ("add", "Colour + random", "Colour Range read as an additive amount: "
-                                          "Colour + random[0, Range]")],
-        default="channel")
+        description="Whether particleDelayFrame still advances the particle's age")
     S.efx_sim_parent_clock = EnumProperty(
         name="Stop tracking after", update=_on_knob_changed,
         items=[("particle_age", "Each particle's own age",
@@ -3635,7 +4364,6 @@ def register():
 def unregister():
     _remove_handlers()
     _P["playing"] = False
-    _restore_all_bone_follow()
     _P["tracks"] = []
     _P["mesh_cache"] = {}
     _clear_tex_cache()
@@ -3645,8 +4373,7 @@ def unregister():
     for attr in (
         "efx_sim_scope",
         "efx_sim_mode", "efx_sim_speed", "efx_sim_duration", "efx_sim_seed",
-        "efx_sim_swing_enable", "efx_sim_swing_axis", "efx_sim_swing_angle",
-        "efx_sim_swing_radius", "efx_sim_swing_duration",
+        "efx_sim_swing_enable",
         "efx_sim_draw_mode", "efx_sim_blend", "efx_sim_particle_size",
         "efx_sim_point_px", "efx_sim_show_velocity", "efx_sim_show_shape",
         "efx_sim_jitter_mode", "efx_sim_es3d_range", "efx_sim_es3d_range_mode",

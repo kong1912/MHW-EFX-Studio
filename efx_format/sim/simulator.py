@@ -18,7 +18,7 @@ from ..categories import ATTRIBUTE_CATEGORY_OF
 from ..hashes import TUBELIGHT
 from .config import SimConfig
 from .resolve import FieldView, TimlTracks
-from .state import Particle, RenderItem, Vec3, ViewContext
+from .state import Particle, RenderItem, RibbonStrip, Vec3, ViewContext
 from .uvs_table import SimResources
 
 #: 没有可用渲染体时，退化点的显示尺寸（游戏单位；100 游戏单位 = 1 Blender 单位）。
@@ -41,6 +41,30 @@ def _has_renderer_body(blocks):
         if h in _SELF_RENDERING_EXTRA or ATTRIBUTE_CATEGORY_OF.get(h) == "renderer_body":
             return True
     return False
+
+
+def _apply_emitter_size(item, size, host):
+    """按发射器尺寸缩放渲染项的大小（跟随发射器时），位置不动。
+
+    MESH 的顶点经过 entry 的世界矩阵，宿主摆位时已含静态 resize，只补剩下的倍率；
+    其余渲染项的大小不经过该矩阵，乘全量。
+    """
+    s = size
+    if item.kind == "MESH":
+        s = Vec3(*[c / b if abs(b) > 1e-9 else c
+                   for c, b in ((size.x, host.x), (size.y, host.y), (size.z, host.z))])
+    if s.x == 1.0 and s.y == 1.0 and s.z == 1.0:
+        return
+    sz = item.size
+    item.size = Vec3(sz.x * s.x, sz.y * s.y, sz.z * s.z)
+    pts = item.points
+    if not pts:
+        return
+    if getattr(pts, "pos", None) is not None:
+        item.points = RibbonStrip(pts.pos, pts.half * s.x, pts.alpha)
+    else:
+        # 条带半宽是标量，取 x 那一路，与 scene._scale_item 一致
+        item.points = [(q, hw * s.x, a) for q, hw, a in pts]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -172,8 +196,10 @@ class Simulator(object):
     """
 
     def __init__(self, blocks, timl_bytes=b"", config=None, resources=None,
-                 tracks=None):
+                 tracks=None, seed_salt=0):
         self.blocks = list(blocks or [])
+        #: 混进发射器种子的实例盐：同一 entry 被 PTLIFE 实例化多次时，各实例的抖动各自抽取
+        self.seed_salt = int(seed_salt or 0)
         self._has_body = _has_renderer_body(self.blocks)
         self.timl_bytes = bytes(timl_bytes or b"")
         self.config = config or SimConfig()
@@ -200,7 +226,7 @@ class Simulator(object):
         cfg = self.config
         self.bound, unsupported = _reg.build_behaviors(self.blocks, cfg)
 
-        em_seed = _rng.emitter_seed(cfg.seed, self._randomfix_seeds())
+        em_seed = _rng.emitter_seed(cfg.seed, self._randomfix_seeds(), self.seed_salt)
         em = EmitterState(cfg, em_seed, self.resources)
         em.unsupported = list(unsupported)
 
@@ -345,14 +371,11 @@ class Simulator(object):
                 item = b.behavior.build_render(p, em, view, item)
             if item is not None and item.kind == "NONE":
                 continue      # 渲染体明说「我不该有视觉输出」（DUMMY），不走退化点
-            if item is not None and "layers" in p.rolled and item.kind != "RIBBON":
+            if item is not None and "layers" in p.rolled:
                 # 双层染色（RGBFIRE/RGBWATER）在 SHADE 阶段算好两层留在 p.rolled 里，
                 # 这里统一转交给贴图 glue 的 fragment shader，靠 `*_lerp` 键选 shader
                 # 分支；两个键都没有时退回按贴图亮度插值。没贴图的用 item.color。
-                #
-                # ⚠ RIBBON 必须排除：这套模型针对单张贴图，而 RIBBON 的贴图是沿长度走的
-                # 序列帧。RIBBON 自己的 build_render 已经把 p.color 乘进 item.color，
-                # 这里再叠一层会整个替换掉，表现为设定的颜色变成贴图原色。
+                # 渲染主体须写 `extra["base_tint"]`，否则两层颜色会顶掉它自身的颜色。
                 item.extra.setdefault("layers", p.rolled["layers"])
                 if "rgbfire_lerp" in p.rolled:
                     item.extra.setdefault("rgbfire_lerp", p.rolled["rgbfire_lerp"])
@@ -371,6 +394,9 @@ class Simulator(object):
                 # 调试量：没有真渲染体的时候，速度矢量是判断运动对不对的主要抓手
                 item.extra["vel"] = p.vel.copy()
                 item.extra["age"] = p.age
+            es = p.rolled.get("emitter_size")
+            if es is not None:
+                _apply_emitter_size(item, es[0], es[1])
             out.append(item)
         return out
 
@@ -445,7 +471,7 @@ class Simulator(object):
         EFX 的 SPAWN 三态里**没有一态会停**（见 behaviors/spawn.py 的说明），所以
         循环长度必须由播放器自己定。这里按静态字段（不含抖动）估一个合理值：
 
-            启动延迟 + 一整轮批次 + 一个粒子的完整寿命
+            启动延迟 + 全部轮次（含复活间隔） + 一个粒子的完整寿命
 
         glue 层拿它当「播放一次」的默认长度和循环点，用户可以在 UI 上改。
         """
@@ -466,17 +492,19 @@ class Simulator(object):
 
         start = g(sp, "emitterDelayFrame") + g(sp, "emitterDelayFrameJitter")
         per_cycle = g(sp, "loopNum") + g(sp, "loopNumJitter")
-        repeat = g(sp, "emitterRepeatCount")
-        interval = (g(sp, "altBurstInterval") if per_cycle == 1
-                    else g(sp, "intervalFrame"))
-        bursts = max(1, per_cycle + repeat - 1) if (per_cycle and repeat) else 1
+        interval = g(sp, "intervalFrame") + g(sp, "intervalFrameJitter")
+        # 无限的情形（loopNum=0 或 revivalLoop=0）只估一轮
+        rounds = g(sp, "revivalLoop") if per_cycle > 0 else 1
+        rounds = max(1, rounds)
+        revive = g(sp, "revivalInterval") + g(sp, "revivalIntervalJitter")
+        round_len = (per_cycle - 1) * interval + 1 if per_cycle > 0 else max(interval, 1)
 
-        life = g(lf, "fadeInDuration") + g(lf, "duration") + g(lf, "fadeOutDuration")
-        life += g(lf, "durationJitter") + g(lf, "fadeOutDurationJitter")
+        life = g(lf, "appearFrame") + g(lf, "keepFrame") + g(lf, "vanishFrame")
+        life += g(lf, "keepFrameJitter") + g(lf, "vanishFrameJitter")
         if g(lf, "indefiniteLifespan"):
             life = max(life, default)
 
-        total = start + bursts * max(interval, 1) + max(life, 1)
+        total = start + rounds * round_len + (rounds - 1) * revive + max(life, 1)
         return max(1, min(int(total), self.config.max_frames))
 
     # ── 只读视图 ─────────────────────────────────────────────────────────────

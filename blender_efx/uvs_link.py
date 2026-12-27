@@ -1,7 +1,7 @@
 """载入 UVSEQUENCE 引用的 .uvs 与可选的 .tex 参考图。
 
 维护约束：
-- 宿主 Empty 仅保存 UVS 编辑数据；游戏路径和 sequenceNo 始终由源属性持有。
+- 宿主 Empty 挂在源属性下、放在 `_uvs` 集合，仅保存 UVS 编辑数据；游戏路径和 sequenceNo 始终由源属性持有。
 - 路径按配置根、nativePC、Model Editor 配置与 EFX 目录的优先级解析。
 - Model Editor 仅为可选转换器；不可用时尝试已转换图像，仍失败则保留已载入的 .uvs。
 """
@@ -62,13 +62,17 @@ def ensure_host_for_attribute(blk_obj, context=None):
     if existing is not None:
         if getattr(existing, "efx_uvs_source", None) is None:
             existing.efx_uvs_source = blk_obj  # 兼容缺少反向指针的已有宿主。
+        if existing.parent is None:
+            existing.parent = blk_obj
         return existing
 
     host = bpy.data.objects.new("%s [uvs]" % blk_obj.name, None)
     host.empty_display_type = "PLAIN_AXES"
-    host.empty_display_size = 0.1
+    host.empty_display_size = 0.0
     host["~TYPE"] = _UVS_LINK_ITEM_MARKER
     host.efx_uvs_source = blk_obj
+    # 挂在源属性下便于在大纲里找到；集合归属仍是 `_uvs`。
+    host.parent = blk_obj
 
     root_col = _rc.find_root_collection(blk_obj)
     if root_col is not None:
@@ -81,6 +85,13 @@ def ensure_host_for_attribute(blk_obj, context=None):
 
     blk_obj.efx_uvs_target = host
     return host
+
+
+def hide_link_collection(context, root_col):
+    """隐藏 EFX 根下的 `_uvs` 集合。"""
+    for c in getattr(root_col, "children", ()):
+        if c.get("~TYPE") == _UVS_LINK_MARKER:
+            _mod3.hide_collection(context, c)
 
 
 def source_attribute_of(obj):
@@ -163,9 +174,7 @@ def resolve_game_path(relpath, ext, chunk_root, efx_dir=None):
     if not rel.lower().endswith(ext):
         rel += ext
 
-    candidates = []
-    if chunk_root:
-        candidates.append(os.path.join(bpy.path.abspath(chunk_root), rel))
+    candidates = _mod3.chunk_root_candidates(rel, chunk_root)
     native = _mod3.find_native_root(efx_dir)
     if native:
         candidates.append(os.path.join(native, rel))
@@ -309,12 +318,15 @@ def load_tex_image(texpath, rel_for_cache=None):
             os.makedirs(os.path.dirname(out_path), exist_ok=True)
         except Exception:
             pass
+        stale = _cache_is_stale(texpath, out_path)
         for use_dds in _dds_attempts(addon_name):
             try:
                 conv = texconv_cls() if texconv_cls is not None else None
-                images = load_tex(texpath, out_path, conv, False, use_dds)
+                images = load_tex(texpath, out_path, conv, stale, use_dds)
                 for img in images or ():
                     if img is not None:
+                        if stale:
+                            img = _reload_same_path(img)
                         return _mark_persistent(img)
             except Exception:
                 continue
@@ -326,6 +338,39 @@ def load_tex_image(texpath, rel_for_cache=None):
         except Exception:
             return None
     return None
+
+
+def _cache_is_stale(texpath, out_path):
+    """转换缓存比 .tex 旧时返回 True；没有缓存返回 False（转换器会自行生成）。"""
+    try:
+        src = os.path.getmtime(texpath)
+    except OSError:
+        return False
+    base = os.path.splitext(out_path)[0]
+    for ext in (".dds", ".tif", ".tga", ".exr"):
+        p = base + ext
+        if os.path.isfile(p):
+            try:
+                if os.path.getmtime(p) < src:
+                    return True
+            except OSError:
+                pass
+    return False
+
+
+def _reload_same_path(img):
+    """缓存重新生成后重读已有的同路径图像，并删掉转换器新建的副本。"""
+    path = bpy.path.abspath(img.filepath)
+    same = [i for i in bpy.data.images
+            if i is not img and bpy.path.abspath(i.filepath) == path]
+    if not same:
+        img.reload()
+        return img
+    keep = same[0]
+    keep.reload()
+    if img.users - (1 if img.use_fake_user else 0) == 0:
+        bpy.data.images.remove(img)
+    return keep
 
 
 def _dds_attempts(addon_name):

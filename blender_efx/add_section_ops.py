@@ -76,7 +76,7 @@ def _section_collection(root_obj, suffix: str):
 def _new_empty(name: str, collection) -> bpy.types.Object:
     """建 Empty 对象（与 io_tree._new_empty 一致）。"""
     obj = bpy.data.objects.new(name, None)
-    obj.empty_display_size = 0.1
+    obj.empty_display_size = 0.0
     collection.objects.link(obj)
     return obj
 
@@ -174,7 +174,6 @@ def add_action(root_obj, entry_type='PLAYEMITTER') -> bpy.types.Object:
     except Exception:
         pass
 
-    root_obj["labels_dirty"] = 1
     return obj
 
 
@@ -217,7 +216,6 @@ def add_extern(root_obj) -> bpy.types.Object:
     ep.items.clear()
     ep.raw_b64 = raw_b64
 
-    root_obj["labels_dirty"] = 1
     return obj
 
 
