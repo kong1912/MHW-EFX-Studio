@@ -1,0 +1,24 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "FADEBYANGLE（按角度渐隐）",
+    "category": "motion_visibility",
+    "subgroup": "visibility",
+    "attribute": {
+        "type": "FADEBYANGLE",
+        "fields": {
+            "typeFlag": 1,
+            "coneVisibilityFlags": 2,
+            "cutoffConeAngle": 10.0,
+            "fadeConeAngle": 20.0,
+            "minAlpha": 0.0,
+            "rotation": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "baseAxis": 1,
+            "rotOrder": 4
+        }
+    }
+}

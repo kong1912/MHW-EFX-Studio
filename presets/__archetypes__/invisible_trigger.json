@@ -1,0 +1,173 @@
+{
+    "efx_preset_kind": "entry",
+    "format_version": 2,
+    "display_name": "触发体(不可见)",
+    "source_label": "触发体(不可见)",
+    "source_counts": {
+        "extern": 0,
+        "entry": 12,
+        "action": 1
+    },
+    "in_eof": false,
+    "entry": {
+        "kind": "standard",
+        "bodyType": 3205436635,
+        "unkn0": 2,
+        "null": 0,
+        "timl": null,
+        "attributes": [
+            {
+                "type": "TRANSFORM3D",
+                "fields": {
+                    "typeFlag": 1,
+                    "translate": [
+                        74.0,
+                        0.0,
+                        -40.0,
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "rotate": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "resize": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0
+                    ],
+                    "rotationOrder": 4,
+                    "translation_velocity": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "translation_velocity_modifier": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0
+                    ],
+                    "rotation_velocity": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "rotation_velocity_modifier": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0
+                    ],
+                    "scale_velocity": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "scale_velocity_modifier": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0
+                    ],
+                    "enableVelocityBitflag": 0
+                }
+            },
+            {
+                "type": "PARENTOPTIONS",
+                "fields": {
+                    "typeFlag": 3,
+                    "relationPos": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "relationRot": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "relationScl": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "particleUseLocal": 1,
+                    "invalidParticleScale": 0,
+                    "constRelease": 4,
+                    "constReleaseJitter": 0,
+                    "jointNo": -1
+                }
+            },
+            {
+                "type": "SPAWN",
+                "fields": {
+                    "typeFlag": 2,
+                    "maxParticles": 1,
+                    "spawnNum": 1,
+                    "spawnNumJitter": 0,
+                    "intervalFrame": 0,
+                    "intervalFrameJitter": 0,
+                    "loopNum": 1,
+                    "loopNumJitter": 0,
+                    "spawnFrame": 0,
+                    "spawnFrameJitter": 0,
+                    "emitterDelayFrame": 55,
+                    "emitterDelayFrameJitter": 0,
+                    "particleDelayFrame": 0,
+                    "particleDelayFrameJitter": 0,
+                    "revivalLoop": 1,
+                    "revivalInterval": 0,
+                    "revivalIntervalJitter": 0,
+                    "spawnFlags": 0
+                }
+            },
+            {
+                "type": "DUMMY",
+                "fields": {
+                    "typeFlag": 5,
+                    "section_length": 1,
+                    "unknFixed1": 0
+                }
+            },
+            {
+                "type": "PTLIFE",
+                "fields": {
+                    "typeFlag": 6,
+                    "unknFixed1": 0,
+                    "status": 0,
+                    "unknEnum3": 5,
+                    "relationIndex": 0,
+                    "useRelation": 0,
+                    "unknFrame0": 0,
+                    "unknFrame0Jitter": 0,
+                    "unknFrame1": 0,
+                    "unknFrame1Jitter": 0
+                }
+            }
+        ]
+    }
+}

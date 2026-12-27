@@ -1,0 +1,93 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "MESH（模型网格）",
+    "category": "renderer_body",
+    "subgroup": "mesh",
+    "attribute": {
+        "type": "MESH",
+        "fields": {
+            "typeFlag": 1,
+            "unknFixed0_1": 167,
+            "CD1": -842150656,
+            "colorRate": 1.0,
+            "colorRateJitter": 0.0,
+            "emissiveColorRate": 0.0,
+            "emissiveColorRateJitter": 0.0,
+            "playSpeed": 0.0,
+            "playSpeedJitter": 0.0,
+            "rotation": [
+                -180.0,
+                360.0,
+                -180.0,
+                360.0,
+                -180.0,
+                360.0
+            ],
+            "scale": [
+                1.0,
+                0.0,
+                1.0,
+                0.0,
+                1.0,
+                0.0
+            ],
+            "global_scale": 0.2,
+            "global_scale_jitter": 0.4,
+            "visconIndex": 0,
+            "visconIndexJitter": 0,
+            "color": [
+                255,
+                255,
+                255,
+                255
+            ],
+            "colorRange": [
+                255,
+                255,
+                255,
+                255
+            ],
+            "emissiveColor": [
+                0,
+                0,
+                0,
+                255
+            ],
+            "emissiveColorRange": [
+                0,
+                0,
+                0,
+                255
+            ],
+            "unknEnum7_0": 0,
+            "unknFlag7_1": 0,
+            "rotationOrder": 4,
+            "tracking_flags": 0,
+            "baseAxis": 2,
+            "affectedByLight": 1,
+            "shadowCastBitflag": 1,
+            "epv_color_slot1": 0,
+            "unknEnum5": 0,
+            "epv_color_slot2": 0,
+            "unknFixed6_1": 0,
+            "enableIntensity1": 0,
+            "useColorRange": 0,
+            "enableIntensity2": 0,
+            "useEmissiveColor": 0,
+            "useEmissiveColorRange": 0,
+            "enableEmissiveIntensity": 0,
+            "disableAllColorRange": 0,
+            "unknFlag_cm2_3": 0,
+            "unknBool0": 0,
+            "unknBool1": 0,
+            "unknBool2": 0,
+            "unknBool3": 0,
+            "unknBool4": 0,
+            "unknBool5": 0,
+            "BeginMod3": 0,
+            "path1": "vfx\\mod\\cm\\md_hahen\\md_cm_stone000\\md_cm_stone000",
+            "path2": ""
+        }
+    }
+}

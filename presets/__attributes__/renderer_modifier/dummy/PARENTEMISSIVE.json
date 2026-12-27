@@ -1,0 +1,35 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "PARENTEMISSIVE（父级自发光）",
+    "category": "renderer_modifier",
+    "subgroup": "dummy",
+    "attribute": {
+        "type": "PARENTEMISSIVE",
+        "fields": {
+            "typeFlag": 1,
+            "priority": 19,
+            "blend": 1.0,
+            "correctColorNo": 0,
+            "emissive": [
+                254,
+                48,
+                25,
+                255
+            ],
+            "intensity": 50.0,
+            "rimWidth": 0.1,
+            "rimPower": 0.1,
+            "rimAlpha": 1.0,
+            "emitMaskFlags": 9,
+            "mask0": 50.0,
+            "mask1": 100.0,
+            "unkn7_2": 1.0,
+            "unknFixed8_0": 0.0,
+            "addMask0": 0.0,
+            "addMask1": 0.0,
+            "unknFixed8_3": 0.0,
+            "unknFixed8_4": 0.0
+        }
+    }
+}

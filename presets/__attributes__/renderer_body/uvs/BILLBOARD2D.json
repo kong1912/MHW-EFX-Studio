@@ -1,0 +1,51 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "BILLBOARD2D",
+    "category": "renderer_body",
+    "subgroup": "uvs",
+    "attribute": {
+        "type": "BILLBOARD2D",
+        "fields": {
+            "typeFlag": 5,
+            "applicationRule": 32,
+            "color": [
+                255,
+                255,
+                255,
+                255
+            ],
+            "colorRange": [
+                255,
+                255,
+                255,
+                255
+            ],
+            "brightness": 2.0,
+            "brightnessJitter": 0.0,
+            "useColorRange": 0,
+            "blendMode": 1,
+            "correctColorNo": 0,
+            "colorRangeCorrectColorNo": 0,
+            "rotation": 0.0,
+            "rotationJitter": 0.0,
+            "scale": 0.8,
+            "scaleJitter": 0.0,
+            "width": 70.0,
+            "widthJitter": 0.0,
+            "height": 70.0,
+            "heightJitter": 0.0,
+            "flowSpeed": 1.0,
+            "flowSpeedJitter": 0.0,
+            "flowSpeedCoef": 1.0,
+            "flowSpeedCoefJitter": 0.0,
+            "flowStrength": 1.0,
+            "flowStrengthJitter": 0.0,
+            "flowStrengthCoef": 1.0,
+            "flowStrengthCoefJitter": 0.0,
+            "unknFixed5_0": 0,
+            "unknEnum5_1": 0,
+            "path": "\u0000"
+        }
+    }
+}

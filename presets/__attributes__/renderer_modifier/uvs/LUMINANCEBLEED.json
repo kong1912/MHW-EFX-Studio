@@ -1,0 +1,16 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "LUMINANCEBLEED（亮度辉光）",
+    "category": "renderer_modifier",
+    "subgroup": "uvs",
+    "attribute": {
+        "type": "LUMINANCEBLEED",
+        "fields": {
+            "typeFlag": -842150451,
+            "bleed": 0.5,
+            "colorScaler": 1.0,
+            "texelScaler": 1.0
+        }
+    }
+}

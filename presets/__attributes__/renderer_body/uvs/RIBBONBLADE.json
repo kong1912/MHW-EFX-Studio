@@ -1,0 +1,99 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "RIBBONBLADE（刀刃拖尾）",
+    "category": "renderer_body",
+    "subgroup": "uvs",
+    "attribute": {
+        "type": "RIBBONBLADE",
+        "fields": {
+            "typeFlag": 1,
+            "unknFixed0_1": 72,
+            "spacer0": -842150656,
+            "widthDirection": 5,
+            "width": 200.0,
+            "length": 6,
+            "interpolationCount": 4,
+            "spacer1": -842150656,
+            "unknFlag07_0": 0,
+            "lengthMode": 1,
+            "maxLengthLimit": 500.0,
+            "contractionSpeed": 0.0,
+            "colourTransitionPoint": 0.0,
+            "emissiveStrength": 1.0,
+            "emissiveStrengthRange": 1.0,
+            "useEmissiveRange": 0,
+            "spacer2b": [
+                205,
+                205,
+                205
+            ],
+            "unknEnum10": 0,
+            "uvRepetition": 1.0,
+            "unknFlag12_0": 0.0,
+            "unknFlag12_1": 0,
+            "unknFixed12_2": 32,
+            "spacer3": -842150656,
+            "head": {
+                "epvColorSlot": 0,
+                "color1": [
+                    255,
+                    255,
+                    255,
+                    255
+                ],
+                "null2": 0,
+                "color2": [
+                    255,
+                    255,
+                    255,
+                    255
+                ],
+                "spacer4": -842150656,
+                "unkn15": 0,
+                "size": 1.0,
+                "unkn17": 32,
+                "unkn18_0": 0,
+                "unkn18_1": 205,
+                "spacer5": -12851
+            },
+            "tailEnd": {
+                "epvColorSlot": 0,
+                "color1": [
+                    255,
+                    255,
+                    255,
+                    0
+                ],
+                "null2": 0,
+                "color2": [
+                    255,
+                    255,
+                    255,
+                    255
+                ],
+                "spacer4": -842150656,
+                "unkn15": 0,
+                "size": 0.1,
+                "unkn17": 38
+            },
+            "tailUnkn18_0": 0,
+            "enableFlowmap": 1,
+            "spacer5": [
+                205,
+                205
+            ],
+            "flowSpeed": 0.0,
+            "flowSpeedJitter": 0.0,
+            "flowSpeedCoef": 1.0,
+            "flowSpeedCoefJitter": 0.0,
+            "flowStrength": 5.0,
+            "flowStrengthJitter": 0.0,
+            "flowStrengthCoef": 1.0,
+            "flowStrengthCoefJitter": 0.0,
+            "flowOnce": 0,
+            "flowReverse": 0,
+            "path": "vfx\\dds\\cm\\cm_flowmap\\cm_flow_009_F_NM\u0000"
+        }
+    }
+}

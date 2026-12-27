@@ -1,0 +1,15 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "REFRACTION（折射）",
+    "category": "renderer_modifier",
+    "subgroup": "uvs",
+    "attribute": {
+        "type": "REFRACTION",
+        "fields": {
+            "typeFlag": 2,
+            "distortionType": 0,
+            "alphaBlend": 0.0
+        }
+    }
+}

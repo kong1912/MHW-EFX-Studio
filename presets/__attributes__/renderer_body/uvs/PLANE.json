@@ -1,0 +1,63 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "PLANE（固定平面片）",
+    "category": "renderer_body",
+    "subgroup": "uvs",
+    "attribute": {
+        "type": "PLANE",
+        "fields": {
+            "typeFlag": 1,
+            "applicationRule": 4,
+            "color": [
+                255,
+                255,
+                255,
+                255
+            ],
+            "colorRange": [
+                255,
+                255,
+                255,
+                255
+            ],
+            "brightness": 10.0,
+            "brightnessJitter": 0.0,
+            "useColorRange": 0,
+            "blendMode": 1,
+            "correctColorNo": 0,
+            "colorRangeCorrectColorNo": 0,
+            "rotation2": 0.0,
+            "rotation2Jitter": 0.0,
+            "scale": 15.0,
+            "scaleJitter": 0.0,
+            "width": 100.0,
+            "widthJitter": 0.0,
+            "height": 100.0,
+            "heightJitter": 0.0,
+            "flowSpeed": 1.0,
+            "flowSpeedJitter": 0.0,
+            "flowSpeedCoef": 1.0,
+            "flowSpeedCoefJitter": 0.0,
+            "flowStrength": 1.0,
+            "flowStrengthJitter": 0.0,
+            "flowStrengthCoef": 1.0,
+            "flowStrengthCoefJitter": 0.0,
+            "divideNum": 0,
+            "unknEnum5_1": 0,
+            "baseAxis": 1,
+            "rotationOrder": 4,
+            "rotation": [
+                0.0,
+                0.0,
+                -180.0,
+                360.0,
+                0.0,
+                0.0
+            ],
+            "lightGroup": 1,
+            "unknFlag7_1": 0,
+            "path": "vfx\\dds\\cm\\cm_flowmap\\cm_flow_009_F_NM\u0000"
+        }
+    }
+}

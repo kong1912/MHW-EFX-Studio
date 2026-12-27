@@ -1,0 +1,406 @@
+{
+    "efx_preset_kind": "entry",
+    "format_version": 2,
+    "display_name": "悬浮粒子(火)",
+    "source_label": "悬浮粒子(火)",
+    "source_counts": {
+        "extern": 0,
+        "entry": 16,
+        "action": 0
+    },
+    "in_eof": false,
+    "entry": {
+        "kind": "standard",
+        "bodyType": 4166182488,
+        "unkn0": 2,
+        "null": 0,
+        "timl": null,
+        "attributes": [
+            {
+                "type": "TRANSFORM3D",
+                "fields": {
+                    "typeFlag": 1,
+                    "translate": [
+                        0.0,
+                        0.0,
+                        80.0,
+                        0.0,
+                        -100.0,
+                        0.0
+                    ],
+                    "rotate": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "resize": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0
+                    ],
+                    "rotationOrder": 4,
+                    "translation_velocity": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "translation_velocity_modifier": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0
+                    ],
+                    "rotation_velocity": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "rotation_velocity_modifier": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0
+                    ],
+                    "scale_velocity": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "scale_velocity_modifier": [
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0,
+                        1.0,
+                        0.0
+                    ],
+                    "enableVelocityBitflag": 0
+                }
+            },
+            {
+                "type": "PARENTOPTIONS",
+                "fields": {
+                    "typeFlag": 3,
+                    "relationPos": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "relationRot": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "relationScl": [
+                        1,
+                        1,
+                        1
+                    ],
+                    "particleUseLocal": 1,
+                    "invalidParticleScale": 0,
+                    "constRelease": 0,
+                    "constReleaseJitter": 0,
+                    "jointNo": -1
+                }
+            },
+            {
+                "type": "SPAWN",
+                "fields": {
+                    "typeFlag": 2,
+                    "maxParticles": 2,
+                    "spawnNum": 1,
+                    "spawnNumJitter": 0,
+                    "intervalFrame": 50,
+                    "intervalFrameJitter": 0,
+                    "loopNum": 0,
+                    "loopNumJitter": 0,
+                    "spawnFrame": 0,
+                    "spawnFrameJitter": 0,
+                    "emitterDelayFrame": 0,
+                    "emitterDelayFrameJitter": 0,
+                    "particleDelayFrame": 0,
+                    "particleDelayFrameJitter": 0,
+                    "revivalLoop": 1,
+                    "revivalInterval": 0,
+                    "revivalIntervalJitter": 0,
+                    "spawnFlags": 0
+                }
+            },
+            {
+                "type": "LIFE",
+                "fields": {
+                    "typeFlag": 10,
+                    "appearFrame": 0,
+                    "appearFrameJitter": 0,
+                    "keepFrame": 60,
+                    "keepFrameJitter": 0,
+                    "unknFrame": 0,
+                    "unknFrameJitter": 0,
+                    "vanishFrame": 0,
+                    "vanishFrameJitter": 0,
+                    "timeToDeath": 0,
+                    "timeToDeathJitter": 0,
+                    "indefiniteLifespan": 0
+                }
+            },
+            {
+                "type": "EMITTERSHAPE3D",
+                "fields": {
+                    "typeFlag": 7,
+                    "rangeXYZ": [
+                        0.0,
+                        150.0,
+                        0.0,
+                        0.0,
+                        0.0,
+                        30.0
+                    ],
+                    "shapeType": 0,
+                    "rangeDivideAxis": 0,
+                    "rotationCorrect": 0,
+                    "localRotationX": 0.0,
+                    "localRotationY": 0.0,
+                    "localRotationZ": 0.0,
+                    "rotationOrder": 4,
+                    "scanAngleHorizontal": 360.0,
+                    "scanAngleVertical": 0.0,
+                    "rangeDivideHorizontalNum": 0,
+                    "rangeDivideVerticalNum": 0,
+                    "radiusEnd": 1.0,
+                    "radiusOrigin": 1.0,
+                    "rayCastDependency": 0,
+                    "unknFlag4": 1
+                }
+            },
+            {
+                "type": "VELOCITY3D",
+                "fields": {
+                    "typeFlag": 4,
+                    "baseAxis": 1,
+                    "rotOrder": 4,
+                    "rotationX": 30.0,
+                    "rotationXJitter": 10.0,
+                    "rotationY": 0.0,
+                    "rotationYJitter": 0.0,
+                    "rotationZ": 0.0,
+                    "rotationZJitter": 0.0,
+                    "speed": 0.0,
+                    "speedJitter": 2.0,
+                    "speedCoef": 0.95,
+                    "speedCoefJitter": 0.0,
+                    "offsetX": 0.0,
+                    "offsetY": 0.0,
+                    "offsetZ": 0.0,
+                    "sizeX": 1.0,
+                    "sizeY": 1.0,
+                    "sizeZ": 1.0,
+                    "velocityType": 0,
+                    "gravity": 0.0,
+                    "gravity_jitter": 0.0,
+                    "movementDelay": 0,
+                    "movementDelayJitter": 0,
+                    "gravityDelay": 0,
+                    "gravityDelayJitter": 0,
+                    "minMovementThreshold": 0.0
+                }
+            },
+            {
+                "type": "BILLBOARD3D",
+                "fields": {
+                    "typeFlag": 3,
+                    "applicationRule": 0,
+                    "color": [
+                        255,
+                        255,
+                        255,
+                        255
+                    ],
+                    "colorRange": [
+                        255,
+                        255,
+                        255,
+                        255
+                    ],
+                    "brightness": 1.0,
+                    "brightnessJitter": 0.0,
+                    "useColorRange": 0,
+                    "blendMode": 0,
+                    "correctColorNo": 0,
+                    "colorRangeCorrectColorNo": 0,
+                    "rotation": 0.0,
+                    "rotationJitter": 0.0,
+                    "scale": 0.4,
+                    "scaleJitter": 0.2,
+                    "width": 100.0,
+                    "widthJitter": 0.0,
+                    "height": 100.0,
+                    "heightJitter": 0.0,
+                    "flowSpeed": 1.0,
+                    "flowSpeedJitter": 0.0,
+                    "flowSpeedCoef": 1.0,
+                    "flowSpeedCoefJitter": 0.0,
+                    "flowStrength": 1.0,
+                    "flowStrengthJitter": 0.0,
+                    "flowStrengthCoef": 1.0,
+                    "flowStrengthCoefJitter": 0.0,
+                    "divideNum": 0,
+                    "enableGPUParticle": 0,
+                    "fieldInfluenceRate": 0.0,
+                    "fieldInfluenceRateMultiplier": 1.0,
+                    "lightGroup": 1,
+                    "unknFlag9": 0,
+                    "path": "\u0000"
+                }
+            },
+            {
+                "type": "SCALEANIM",
+                "fields": {
+                    "typeFlag": 8,
+                    "sizeScalarAdd": 0.02,
+                    "sizeScalarAddJitter": 0.0,
+                    "sizeScalarAddCoef": 0.99,
+                    "sizeScalarAddCoefJitter": 0.0,
+                    "sizeXAdd": 0.0,
+                    "sizeXAddJitter": 0.0,
+                    "sizeXAddCoef": 1.0,
+                    "sizeXAddCoefJitter": 0.0,
+                    "sizeYAdd": 0.0,
+                    "sizeYAddJitter": 0.0,
+                    "sizeYAddCoef": 1.0,
+                    "sizeYAddCoefJitter": 0.0,
+                    "sizeZAdd": 0.0,
+                    "sizeZAddJitter": 0.0,
+                    "sizeZAddCoef": 1.0,
+                    "sizeZAddCoefJitter": 0.0,
+                    "animUpdateStart": 0,
+                    "animUpdateStartJitter": 0
+                }
+            },
+            {
+                "type": "UVSEQUENCE",
+                "fields": {
+                    "typeFlag": 6,
+                    "sequenceNo": 8,
+                    "sequenceNoJitter": 0,
+                    "patternNo": 0,
+                    "patternNoJitter": 0,
+                    "playSpeed": 1.0,
+                    "playSpeedJitter": 0.2,
+                    "playSpeedCoef": 1.0,
+                    "playSpeedCoefJitter": 0.0,
+                    "loopingMode": 42,
+                    "loopingOrientation": 3,
+                    "loopingPad": 0,
+                    "path": "vfx\\uvs\\cm\\cm_fire_901\u0000"
+                }
+            },
+            {
+                "type": "SHADERSETTINGS",
+                "fields": {
+                    "typeFlag": 4,
+                    "section_length": 104,
+                    "spacer": -842150656,
+                    "versionRelated": 0,
+                    "depthBias": -10.0,
+                    "softParticleDistance": 0.1,
+                    "particleLighting": 0,
+                    "drawMode": 0,
+                    "blendStateType": 2,
+                    "reflectance": 1.0,
+                    "transmittance": 0.1,
+                    "transmittanceJitter": 0.9,
+                    "envLightFactor": 1.0,
+                    "envSaturation": 1.0,
+                    "lightFactor": 1.0,
+                    "shadowFactor": 1.0,
+                    "unkn4_7": 100.0,
+                    "presetId": -1,
+                    "lightSamplingOffset": [
+                        0.0,
+                        0.0,
+                        0.0
+                    ],
+                    "unknFixed4_12": 0.0,
+                    "lightSamplingDistance": 0.0,
+                    "drawTarget": 0,
+                    "drawPriority": 0,
+                    "objectInteractionFlag0": 255,
+                    "objectInteractionFlag1": 255,
+                    "objectInteractionFlag2": 255,
+                    "objectInteractionFlag3": 255,
+                    "unknBool0": 0,
+                    "unknBool1": 1,
+                    "unknBool2": 0,
+                    "unknBool3": 0,
+                    "lightSamplingRotateFix": 0,
+                    "unknFixed5_0_1": 0,
+                    "unknFlag5_0_2": 0,
+                    "unknFlag5_0_3": 0,
+                    "unknBitmask5_1": 0
+                }
+            },
+            {
+                "type": "RGBFIRE",
+                "fields": {
+                    "typeFlag": 9,
+                    "fireColor": [
+                        252,
+                        123,
+                        77,
+                        255
+                    ],
+                    "fireFactor": 1.0,
+                    "smokeColor": [
+                        203,
+                        44,
+                        0,
+                        255
+                    ],
+                    "redChFactor": 1.0,
+                    "lerpAlphaToBlue": 0.917867,
+                    "alphaFactor": 1.0,
+                    "colorRate": 50.0,
+                    "fireColorParam_useLife": 0,
+                    "fireColorParam_appearFrame": 0,
+                    "fireColorParam_appearFrameJitter": 0,
+                    "fireColorParam_keepFrame": 20,
+                    "fireColorParam_keepFrameJitter": 0,
+                    "fireColorParam_vanishFrame": 40,
+                    "fireColorParam_vanishFrameJitter": 0,
+                    "fireColorParam_lighting": 0,
+                    "fireColorParam_lifeType": 0,
+                    "fireColorParam_correctColorNo": 0,
+                    "smokeColorParam_useLife": 0,
+                    "smokeColorParam_appearFrame": 0,
+                    "smokeColorParam_appearFrameJitter": 0,
+                    "smokeColorParam_keepFrame": 20,
+                    "smokeColorParam_keepFrameJitter": 0,
+                    "smokeColorParam_vanishFrame": 40,
+                    "smokeColorParam_vanishFrameJitter": 0,
+                    "smokeColorParam_lighting": 1,
+                    "smokeColorParam_lifeType": 0,
+                    "smokeColorParam_correctColorNo": 0
+                }
+            }
+        ]
+    }
+}

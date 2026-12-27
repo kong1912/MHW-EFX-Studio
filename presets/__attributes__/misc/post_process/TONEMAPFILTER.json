@@ -1,0 +1,19 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "TONEMAPFILTER",
+    "category": "misc",
+    "subgroup": "post_process",
+    "attribute": {
+        "type": "TONEMAPFILTER",
+        "fields": {
+            "typeFlag": 0,
+            "unknFixed0_1": 16,
+            "unkn1": -842150656,
+            "intensity": 0.5,
+            "triggerRadius": 3000.0,
+            "unknFixed2_2": 2.0,
+            "path": "light\\LUT\\CC_effect_type00_LUTM\u0000"
+        }
+    }
+}

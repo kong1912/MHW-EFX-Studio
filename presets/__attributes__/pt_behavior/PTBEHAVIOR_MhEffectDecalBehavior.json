@@ -1,0 +1,68 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "PTBEHAVIOR：MhEffectDecalBehavior",
+    "category": "pt_behavior",
+    "attribute": {
+        "type": "PTBEHAVIOR",
+        "fields": {
+            "typeFlag": 5,
+            "b_type": "nEffect::MhEffectDecalBehavior\u0000",
+            "params": [
+                {
+                    "unkn": 1321438359,
+                    "const0": 1128324015,
+                    "t": 6,
+                    "decal_epv_color_slot": 1
+                },
+                {
+                    "unkn": 1554237021,
+                    "const0": 1128324015,
+                    "t": 6,
+                    "decal_epv_color_slot": 1
+                },
+                {
+                    "unkn": 1548884321,
+                    "const0": 1128324015,
+                    "t": 128,
+                    "file_type": 915818428,
+                    "path": "vfx\\uvs\\cm_decal\\cm_decal_100\u0000"
+                },
+                {
+                    "unkn": -1466273104,
+                    "const0": 1128324015,
+                    "t": 128,
+                    "file_type": 0,
+                    "path": "\u0000"
+                },
+                {
+                    "unkn": -2146285913,
+                    "const0": 1128324015,
+                    "t": 15,
+                    "color": [
+                        130,
+                        130,
+                        130,
+                        193
+                    ]
+                },
+                {
+                    "unkn": 1848885384,
+                    "const0": 1128324015,
+                    "t": 20,
+                    "unkn1": [
+                        20.0,
+                        20.0,
+                        50.0
+                    ]
+                },
+                {
+                    "unkn": 528247737,
+                    "const0": 1128324015,
+                    "t": 6,
+                    "decal_epv_color_slot": 1
+                }
+            ]
+        }
+    }
+}

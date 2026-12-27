@@ -1,0 +1,39 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "VELOCITY3D（速度/运动）",
+    "category": "motion_visibility",
+    "subgroup": "motion",
+    "attribute": {
+        "type": "VELOCITY3D",
+        "fields": {
+            "typeFlag": 7,
+            "baseAxis": 1,
+            "rotOrder": 4,
+            "rotationX": 0.0,
+            "rotationXJitter": 0.0,
+            "rotationY": 0.0,
+            "rotationYJitter": 0.0,
+            "rotationZ": 0.0,
+            "rotationZJitter": 0.0,
+            "speed": 50.0,
+            "speedJitter": 0.0,
+            "speedCoef": 1.0,
+            "speedCoefJitter": 0.0,
+            "offsetX": 0.0,
+            "offsetY": 0.0,
+            "offsetZ": 0.0,
+            "sizeX": 1.1,
+            "sizeY": 1.0,
+            "sizeZ": 1.1,
+            "velocityType": 1,
+            "gravity": 0.0,
+            "gravity_jitter": 0.0,
+            "movementDelay": 0,
+            "movementDelayJitter": 0,
+            "gravityDelay": 0,
+            "gravityDelayJitter": 0,
+            "minMovementThreshold": 0.0
+        }
+    }
+}

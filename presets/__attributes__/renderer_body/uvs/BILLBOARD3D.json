@@ -1,0 +1,55 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "BILLBOARD3D（摄像机面片）",
+    "category": "renderer_body",
+    "subgroup": "uvs",
+    "attribute": {
+        "type": "BILLBOARD3D",
+        "fields": {
+            "typeFlag": 4,
+            "applicationRule": 0,
+            "color": [
+                255,
+                255,
+                255,
+                255
+            ],
+            "colorRange": [
+                255,
+                255,
+                255,
+                255
+            ],
+            "brightness": 1.0,
+            "brightnessJitter": 0.0,
+            "useColorRange": 0,
+            "blendMode": 0,
+            "correctColorNo": 0,
+            "colorRangeCorrectColorNo": 0,
+            "rotation": -180.0,
+            "rotationJitter": 360.0,
+            "scale": 1.0,
+            "scaleJitter": 0.0,
+            "width": 100.0,
+            "widthJitter": 0.0,
+            "height": 100.0,
+            "heightJitter": 0.0,
+            "flowSpeed": 1.0,
+            "flowSpeedJitter": 0.0,
+            "flowSpeedCoef": 1.0,
+            "flowSpeedCoefJitter": 0.0,
+            "flowStrength": 1.0,
+            "flowStrengthJitter": 0.0,
+            "flowStrengthCoef": 1.0,
+            "flowStrengthCoefJitter": 0.0,
+            "divideNum": 0,
+            "enableGPUParticle": 0,
+            "fieldInfluenceRate": 0.0,
+            "fieldInfluenceRateMultiplier": 1.0,
+            "lightGroup": 1,
+            "unknFlag9": 0,
+            "path": "\u0000"
+        }
+    }
+}

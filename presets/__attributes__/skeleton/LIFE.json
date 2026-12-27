@@ -1,0 +1,23 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "LIFE（生命周期）",
+    "category": "skeleton",
+    "attribute": {
+        "type": "LIFE",
+        "fields": {
+            "typeFlag": 12,
+            "appearFrame": 0,
+            "appearFrameJitter": 0,
+            "keepFrame": 0,
+            "keepFrameJitter": 0,
+            "unknFrame": 0,
+            "unknFrameJitter": 0,
+            "vanishFrame": 40,
+            "vanishFrameJitter": 0,
+            "timeToDeath": 0,
+            "timeToDeathJitter": 0,
+            "indefiniteLifespan": 0
+        }
+    }
+}

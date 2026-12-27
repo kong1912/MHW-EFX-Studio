@@ -1,0 +1,29 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "SPAWN（生成/挂骨）",
+    "category": "skeleton",
+    "attribute": {
+        "type": "SPAWN",
+        "fields": {
+            "typeFlag": 2,
+            "maxParticles": 1,
+            "spawnNum": 1,
+            "spawnNumJitter": 0,
+            "intervalFrame": 0,
+            "intervalFrameJitter": 0,
+            "loopNum": 1,
+            "loopNumJitter": 0,
+            "spawnFrame": 0,
+            "spawnFrameJitter": 0,
+            "emitterDelayFrame": 0,
+            "emitterDelayFrameJitter": 0,
+            "particleDelayFrame": 0,
+            "particleDelayFrameJitter": 0,
+            "revivalLoop": 1,
+            "revivalInterval": 0,
+            "revivalIntervalJitter": 0,
+            "spawnFlags": 0
+        }
+    }
+}

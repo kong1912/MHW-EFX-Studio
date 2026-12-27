@@ -1,0 +1,40 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "GUIDE（路径引导）",
+    "category": "motion_visibility",
+    "subgroup": "motion",
+    "attribute": {
+        "type": "GUIDE",
+        "fields": {
+            "typeFlag": 0,
+            "unkn1": 0,
+            "speed": 2.0,
+            "speedJitter": 0.0,
+            "accel": 10.0,
+            "accelJitter": 20.0,
+            "innerRadius": 10.0,
+            "innerRadiusJitter": 0.0,
+            "outerRadius": 100.0,
+            "outerRadiusJitter": 0.0,
+            "restitutionDelay": 0.5,
+            "restitutionDelayJitter": 0.0,
+            "restitutionEccentricity": 3.0,
+            "restitutionEccentricityJitter": 5.0,
+            "restitutionElasticity": 3.0,
+            "restitutionElasticityJitter": 0.0,
+            "unkn16": 0.0,
+            "unkn17": 0.0,
+            "unkn18": 1.0,
+            "unkn19": 1.5,
+            "unknFixed20": 1.5,
+            "unkn21": 0.0,
+            "unkn22": 0.0,
+            "int_unkn1_0": 2,
+            "int_unkn1_1": 8,
+            "float_unkn2_0": 1.0,
+            "float_unkn2_1": 1.0,
+            "float_unkn2_2": 100.0
+        }
+    }
+}

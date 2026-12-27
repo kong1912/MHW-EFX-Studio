@@ -1,0 +1,21 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "PTBEHAVIOR：MhPointLightBehavior",
+    "category": "pt_behavior",
+    "attribute": {
+        "type": "PTBEHAVIOR",
+        "fields": {
+            "typeFlag": 5,
+            "b_type": "MhPointLightBehavior\u0000",
+            "params": [
+                {
+                    "unkn": -1871389180,
+                    "const0": -1410278942,
+                    "t": 6,
+                    "decal_epv_color_slot": 127
+                }
+            ]
+        }
+    }
+}

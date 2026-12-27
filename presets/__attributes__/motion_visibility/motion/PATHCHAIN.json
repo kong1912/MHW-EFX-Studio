@@ -1,0 +1,34 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "PATHCHAIN",
+    "category": "motion_visibility",
+    "subgroup": "motion",
+    "attribute": {
+        "type": "PATHCHAIN",
+        "fields": {
+            "typeFlag": 3,
+            "section_length": 69,
+            "unkn1": -842150656,
+            "unkn2": 100.0,
+            "unknEnum3": 5,
+            "unkn4": [
+                0.3,
+                0.0,
+                0.9,
+                0.0,
+                0.03,
+                0.0
+            ],
+            "baseAxis": 2,
+            "rotationX": 0.0,
+            "rotationXJitter": 0.0,
+            "rotationY": 0.0,
+            "rotationYJitter": 0.0,
+            "rotationZ": 0.0,
+            "rotationZJitter": 0.0,
+            "unknEnum5_7": 2,
+            "unknFlag6": 0
+        }
+    }
+}

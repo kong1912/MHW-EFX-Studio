@@ -1,0 +1,39 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "PTCOLLISION（粒子碰撞）",
+    "category": "action_trigger",
+    "attribute": {
+        "type": "PTCOLLISION",
+        "fields": {
+            "typeFlag": 1,
+            "physicsEnum": 3,
+            "unkn02": 0,
+            "unkn03": 0,
+            "unknEnum04": 0,
+            "unknFixed05": 0,
+            "projectionOffset": 0.0,
+            "projectionDist": 0.0,
+            "unkn1_0": 1.0,
+            "unkn1_1": 0.0,
+            "unkn1_2": 0.0,
+            "bounceCount": 1,
+            "bounceCountJitter": 0,
+            "bounceElasticity": 0.1,
+            "bounceElasticityJitter": 0.0,
+            "bounceElasticityMultiplier": 1.0,
+            "horizontalBounce": 1.0,
+            "unkn34": 0.7,
+            "unkn35": 0.0,
+            "unkn36": 0.7,
+            "unkn37": 0.0,
+            "impactPlayTriggerMode": 0,
+            "impactPlayTriggerCount": 1,
+            "impactPlayTriggerCountJitter": 0,
+            "ieIndex": -1,
+            "unknEnum6_0": 5,
+            "unknEnum6_1": 0,
+            "unknFixed6_2": 0
+        }
+    }
+}

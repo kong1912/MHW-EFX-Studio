@@ -1,0 +1,25 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "BLINK（闪烁）",
+    "category": "renderer_modifier",
+    "subgroup": "uvs",
+    "attribute": {
+        "type": "BLINK",
+        "fields": {
+            "typeFlag": 0,
+            "section_length": 44,
+            "unkn1_0": -431595520.0,
+            "minAlphaRate": 0.0,
+            "maxAlphaRate": 1.0,
+            "lowFrequency": 0.5,
+            "lowFrequencyJitter": 0.0,
+            "lowFrequencyWidth": 1.0,
+            "lowFrequencyWidthJitter": 0.0,
+            "highFrequency": 0.0,
+            "highFrequencyJitter": 0.0,
+            "highFrequencyWidth": 0.0,
+            "highFrequencyWidthJitter": 0.0
+        }
+    }
+}

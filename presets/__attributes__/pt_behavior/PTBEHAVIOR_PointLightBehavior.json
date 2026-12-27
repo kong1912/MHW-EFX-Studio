@@ -1,0 +1,50 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "PTBEHAVIOR：PointLightBehavior",
+    "category": "pt_behavior",
+    "attribute": {
+        "type": "PTBEHAVIOR",
+        "fields": {
+            "typeFlag": 7,
+            "b_type": "nEffect::PointLightBehavior\u0000",
+            "params": [
+                {
+                    "unkn": -1871389180,
+                    "const0": 110612213,
+                    "t": 6,
+                    "decal_epv_color_slot": 32
+                },
+                {
+                    "unkn": -1679633880,
+                    "const0": 110612213,
+                    "t": 15,
+                    "color": [
+                        255,
+                        68,
+                        12,
+                        255
+                    ]
+                },
+                {
+                    "unkn": -1255786794,
+                    "const0": 110612213,
+                    "t": 12,
+                    "unkn0": 3000.0
+                },
+                {
+                    "unkn": 98617195,
+                    "const0": 110612213,
+                    "t": 12,
+                    "unkn0": 200.0
+                },
+                {
+                    "unkn": 1211938616,
+                    "const0": 110612213,
+                    "t": 12,
+                    "unkn0": 600.0
+                }
+            ]
+        }
+    }
+}

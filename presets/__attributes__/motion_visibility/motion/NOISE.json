@@ -1,0 +1,23 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "NOISE（噪声）",
+    "category": "motion_visibility",
+    "subgroup": "motion",
+    "attribute": {
+        "type": "NOISE",
+        "fields": {
+            "typeFlag": 1,
+            "section_length": 36,
+            "spacer": -842150656,
+            "lowFrequency": 0.0,
+            "lowFrequencyJitter": 1.0,
+            "lowFrequencyWidth": 0.5,
+            "lowFrequencyWidthJitter": 1.0,
+            "highFrequency": 0.03,
+            "highFrequencyJitter": 0.06,
+            "highFrequencyWidth": 10.0,
+            "highFrequencyWidthJitter": 40.0
+        }
+    }
+}

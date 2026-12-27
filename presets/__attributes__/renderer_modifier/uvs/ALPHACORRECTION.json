@@ -1,0 +1,17 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "ALPHACORRECTION（透明度修正）",
+    "category": "renderer_modifier",
+    "subgroup": "uvs",
+    "attribute": {
+        "type": "ALPHACORRECTION",
+        "fields": {
+            "typeFlag": 1,
+            "lowPass": 0.0,
+            "contrast_gamma": 1.0,
+            "unkn3": 0.0,
+            "unknFlag2": 0
+        }
+    }
+}

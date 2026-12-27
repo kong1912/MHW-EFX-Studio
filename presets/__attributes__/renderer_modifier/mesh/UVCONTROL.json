@@ -1,0 +1,95 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "UVCONTROL（UV滚动控制）",
+    "category": "renderer_modifier",
+    "subgroup": "mesh",
+    "attribute": {
+        "type": "UVCONTROL",
+        "fields": {
+            "typeFlag": 1,
+            "uv1_offset": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+            ],
+            "uv1_offsetAdd": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+            ],
+            "uv1_offsetCoef": [
+                1.0,
+                0.0,
+                1.0,
+                0.0
+            ],
+            "uv1_scale": [
+                1.0,
+                0.0,
+                1.0,
+                0.0
+            ],
+            "uv1_scaleAdd": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+            ],
+            "uv1_scaleCoef": [
+                1.0,
+                0.0,
+                1.0,
+                0.0
+            ],
+            "uv2_enable": 0,
+            "uv2_offset": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+            ],
+            "uv2_offsetAdd": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+            ],
+            "uv2_offsetCoef": [
+                1.0,
+                0.0,
+                1.0,
+                0.0
+            ],
+            "uv2_scale": [
+                1.0,
+                0.0,
+                1.0,
+                0.0
+            ],
+            "uv2_scaleAdd": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+            ],
+            "uv2_scaleCoef": [
+                1.0,
+                0.0,
+                1.0,
+                0.0
+            ],
+            "enableFlowmap": 0,
+            "flowSpeed": 1.0,
+            "flowSpeedJitter": 0.0,
+            "flowSpeedCoef": 1.0,
+            "flowSpeedCoefJitter": 0.0,
+            "flowStrength": 1.0,
+            "flowStrengthJitter": 0.0,
+            "flowStrengthCoef": 1.0,
+            "flowStrengthCoefJitter": 0.0
+        }
+    }
+}

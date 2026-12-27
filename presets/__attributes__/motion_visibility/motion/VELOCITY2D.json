@@ -1,0 +1,30 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "VELOCITY2D",
+    "category": "motion_visibility",
+    "subgroup": "motion",
+    "attribute": {
+        "type": "VELOCITY2D",
+        "fields": {
+            "typeFlag": 2,
+            "rotation": 0.0,
+            "rotationJitter": 0.0,
+            "speed": 5.0,
+            "speedJitter": 0.0,
+            "speedCoef": 0.95,
+            "speedCoefJitter": 0.0,
+            "velocityX": 0.0,
+            "velocityY": 0.0,
+            "divergenceX": 1.00001,
+            "divergenceY": 1.00001,
+            "velocityType": 0,
+            "gravity": 0.0,
+            "gravityJitter": 0.0,
+            "movementDelay": 0,
+            "movementDelayJitter": 0,
+            "gravityDelay": 0,
+            "gravityDelayJitter": 0
+        }
+    }
+}

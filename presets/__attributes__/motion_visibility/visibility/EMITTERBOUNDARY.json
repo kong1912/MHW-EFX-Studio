@@ -1,0 +1,18 @@
+{
+    "efx_preset_kind": "attribute",
+    "format_version": 2,
+    "display_name": "EMITTERBOUNDARY（发射边界）",
+    "category": "motion_visibility",
+    "subgroup": "visibility",
+    "attribute": {
+        "type": "EMITTERBOUNDARY",
+        "fields": {
+            "typeFlag": 0,
+            "boundaryType": 0,
+            "radius": 0.0,
+            "boundaryMin": [0.0, 0.0, 0.0],
+            "boundaryMax": [0.0, 0.0, 0.0],
+            "radius2": 0.0
+        }
+    }
+}
