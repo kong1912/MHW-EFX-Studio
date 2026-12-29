@@ -53,6 +53,7 @@ from efx_format.hashes import (
 )
 from efx_format.material.meta import material_type_name
 from efx_format.material.mrl3_reader import read_materials
+from efx_format.timl import parse_timl
 from efx_format.uvs import UVSFile
 from epv_format.epv import EPVFile
 
@@ -280,6 +281,8 @@ def validate_vfx_target(
             continue
 
         stem = strip_known_ext(rel).lower()
+        if resolver.exists(strip_known_ext(rel), ".mrl3") is None:
+            add_err("MOD3_MISSING_MRL3", rel, f"MOD3 has no paired .mrl3 ({strip_known_ext(rel)}.mrl3 not found in mod or vanilla)")
         mat_names_joined = " ".join(meta.get("materials") or ())
         needs_emissive_fog = (stem in mrl3_emissive_fog_stems) or ("VFX_EmissiveFog_Mt" in mat_names_joined)
 
@@ -373,6 +376,18 @@ def validate_vfx_target(
                 rel,
                 f"TEX mip0 out of bounds (off={hdr['mip0_off']} + size={hdr['mip0_size']} > {len(data)})",
             )
+        if hdr["format_id"] in (30, 31) and hdr["srgb_flag"] == 0:
+            add_warn(
+                "TEX_SRGB_FLAG_MISMATCH",
+                rel,
+                f"BC7 texture ({hdr['format_name']}) has u32@0x44 flag=0 (expected 1 for BC7)",
+            )
+        elif hdr["format_id"] == 26 and hdr["srgb_flag"] != 0:
+            add_warn(
+                "TEX_SRGB_FLAG_MISMATCH",
+                rel,
+                f"BC5 normal map has u32@0x44 flag={hdr['srgb_flag']} (expected 0 for linear BC5)",
+            )
 
     # 6. Check .efx files
     for rel, data in sorted(files.items()):
@@ -390,6 +405,22 @@ def validate_vfx_target(
         looks_always_on = any(h in lower_name for h in _ALWAYS_ON_NAME_HINTS)
 
         for ei, entry in enumerate(efx.main):
+            # Validate TIML integrity when present
+            t_bytes = getattr(entry, "timl_bytes", b"") or b""
+            t_len = int(getattr(entry, "timl_length", 0))
+            if t_len != len(t_bytes):
+                add_err(
+                    "EFX_TIML_CORRUPT",
+                    rel,
+                    f"Entry[{ei}] timl_length ({t_len}) != actual timl_bytes length ({len(t_bytes)})",
+                )
+            elif t_bytes:
+                try:
+                    if parse_timl(t_bytes) is None:
+                        add_err("EFX_TIML_CORRUPT", rel, f"Entry[{ei}] TIML block failed to parse ({len(t_bytes)}B)")
+                except Exception as exc:
+                    add_err("EFX_TIML_CORRUPT", rel, f"Entry[{ei}] TIML parse error: {exc}")
+
             blocks = getattr(entry, "attr_blocks", None)
             if not blocks:
                 continue
@@ -545,7 +576,16 @@ def validate_vfx_target(
             continue
 
         for g in epv.groups:
+            seen_rids: set[int] = set()
             for r in g.records:
+                rid_i = int(r.recordID)
+                if rid_i in seen_rids:
+                    add_warn(
+                        "EPV3_DUPLICATE_RECORD_ID",
+                        rel,
+                        f"Group {g.groupID} has duplicate recordID {rid_i}",
+                    )
+                seen_rids.add(rid_i)
                 paths = getattr(r, "packed_path", None)
                 if paths is None:
                     paths = getattr(r, "packed_paths", ()) or ()

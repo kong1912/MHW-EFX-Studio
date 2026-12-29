@@ -146,26 +146,34 @@ cam_data = bpy.data.cameras.new("Cam")
 cam = bpy.data.objects.new("Cam", cam_data)
 scene.collection.objects.link(cam)
 scene.camera = cam
-cam.location = center + Vector((extent * 0.85, -extent * 1.15, extent * 0.55))
-direction = center - cam.location
-cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
 world = bpy.data.worlds.new("StudioWorld")
 scene.world = world
 world.use_nodes = True
 bg_node = world.node_tree.nodes.get("Background")
 
-# Pass 1: Daylight
-bg_node.inputs[0].default_value = (0.72, 0.78, 0.86, 1.0)
-bg_node.inputs[1].default_value = 1.0
-scene.render.filepath = cfg["out_day"]
-bpy.ops.render.render(write_still=True)
+views = cfg.get("views") or [
+    {"name": "3q", "offset": [0.85, -1.15, 0.55], "out_day": cfg["out_day"], "out_dark": cfg["out_dark"]},
+]
 
-# Pass 2: Dark
-bg_node.inputs[0].default_value = (0.02, 0.025, 0.04, 1.0)
-bg_node.inputs[1].default_value = 1.0
-scene.render.filepath = cfg["out_dark"]
-bpy.ops.render.render(write_still=True)
+for vw in views:
+    ox, oy, oz = vw["offset"]
+    cam.location = center + Vector((extent * ox, extent * oy, extent * oz))
+    direction = center - cam.location
+    cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+
+    # Pass 1: Daylight
+    bg_node.inputs[0].default_value = (0.72, 0.78, 0.86, 1.0)
+    bg_node.inputs[1].default_value = 1.0
+    scene.render.filepath = vw["out_day"]
+    bpy.ops.render.render(write_still=True)
+
+    # Pass 2: Dark
+    bg_node.inputs[0].default_value = (0.02, 0.025, 0.04, 1.0)
+    bg_node.inputs[1].default_value = 1.0
+    scene.render.filepath = vw["out_dark"]
+    bpy.ops.render.render(write_still=True)
+
 print("EEVEE_DUAL_OK")
 '''
 
@@ -194,8 +202,13 @@ def render_eevee_dual_preview(
     size: int = 448,
     mod_root: str | pathlib.Path | None = None,
     chunk_root: str | pathlib.Path | None = None,
+    angles: int = 1,
 ) -> dict[str, Any]:
-    """Render a .mod3 (+ paired .mrl3 textures if present) side-by-side Daylight vs Dark in Blender EEVEE."""
+    """Render a .mod3 (+ paired .mrl3 textures if present) side-by-side Daylight vs Dark in Blender EEVEE.
+
+    angles=1: single 3/4 view (Daylight | Dark)
+    angles=3: Front / Side / Top turntable strip (Daylight row on top, Dark row on bottom)
+    """
     from PIL import Image, ImageDraw
     from efx_format.material.mrl3_reader import read_materials
 
@@ -251,8 +264,25 @@ def render_eevee_dual_preview(
             except Exception:
                 pass
 
-        out_day = tmp / "day.png"
-        out_dark = tmp / "dark.png"
+        n_angles = 3 if int(angles) >= 3 else 1
+        if n_angles == 3:
+            view_defs = [
+                ("FRONT", [0.0, -1.45, 0.25]),
+                ("SIDE",  [1.45, 0.0,  0.25]),
+                ("TOP",   [0.0, -0.35, 1.45]),
+            ]
+        else:
+            view_defs = [("3/4", [0.85, -1.15, 0.55])]
+
+        views_cfg = []
+        for idx, (vlabel, offset) in enumerate(view_defs):
+            views_cfg.append({
+                "name": vlabel,
+                "offset": offset,
+                "out_day": str(tmp / f"day_{idx}.png"),
+                "out_dark": str(tmp / f"dark_{idx}.png"),
+            })
+
         cfg_file = tmp / "cfg.json"
         worker_py = tmp / "worker.py"
         cfg_file.write_text(
@@ -261,8 +291,9 @@ def render_eevee_dual_preview(
                 "tex_png": tex_png,
                 "emissive_strength": emi_strength,
                 "size": size,
-                "out_day": str(out_day),
-                "out_dark": str(out_dark),
+                "out_day": views_cfg[0]["out_day"],
+                "out_dark": views_cfg[0]["out_dark"],
+                "views": views_cfg,
             }),
             encoding="utf-8",
         )
@@ -274,24 +305,44 @@ def render_eevee_dual_preview(
             text=True,
             check=False,
         )
-        if proc.returncode != 0 or not out_day.is_file() or not out_dark.is_file():
+        missing_out = [
+            v["out_day"] for v in views_cfg if not pathlib.Path(v["out_day"]).is_file()
+        ] + [
+            v["out_dark"] for v in views_cfg if not pathlib.Path(v["out_dark"]).is_file()
+        ]
+        if proc.returncode != 0 or missing_out:
             raise RuntimeError(f"Blender EEVEE render failed ({proc.returncode}):\n{proc.stderr[-1200:]}")
 
-        # Stitch Daylight | Dark side-by-side
         pad = 10
         hdr_h = 34
-        im_day = Image.open(out_day).convert("RGB")
-        im_dark = Image.open(out_dark).convert("RGB")
-        W = pad * 3 + size * 2
-        H = hdr_h + pad * 2 + size
-        sheet = Image.new("RGB", (W, H), (20, 23, 29))
-        draw = ImageDraw.Draw(sheet)
-        draw.rectangle([0, 0, W, hdr_h], fill=(32, 37, 46))
-        draw.text((12, 10), f"Dual-BG EEVEE 3D Preview: {mp.name}  (emi={emi_strength:.2f})", fill=(235, 240, 250))
-        sheet.paste(im_day, (pad, hdr_h + pad))
-        sheet.paste(im_dark, (pad * 2 + size, hdr_h + pad))
-        draw.text((pad + 8, hdr_h + pad + 8), "DAYLIGHT", fill=(20, 25, 30))
-        draw.text((pad * 2 + size + 8, hdr_h + pad + 8), "DARK", fill=(230, 235, 245))
+        if n_angles == 1:
+            im_day = Image.open(views_cfg[0]["out_day"]).convert("RGB")
+            im_dark = Image.open(views_cfg[0]["out_dark"]).convert("RGB")
+            W = pad * 3 + size * 2
+            H = hdr_h + pad * 2 + size
+            sheet = Image.new("RGB", (W, H), (20, 23, 29))
+            draw = ImageDraw.Draw(sheet)
+            draw.rectangle([0, 0, W, hdr_h], fill=(32, 37, 46))
+            draw.text((12, 10), f"Dual-BG EEVEE 3D Preview: {mp.name}  (emi={emi_strength:.2f})", fill=(235, 240, 250))
+            sheet.paste(im_day, (pad, hdr_h + pad))
+            sheet.paste(im_dark, (pad * 2 + size, hdr_h + pad))
+            draw.text((pad + 8, hdr_h + pad + 8), "DAYLIGHT", fill=(20, 25, 30))
+            draw.text((pad * 2 + size + 8, hdr_h + pad + 8), "DARK", fill=(230, 235, 245))
+        else:
+            W = pad * (n_angles + 1) + size * n_angles
+            H = hdr_h + pad * 3 + size * 2
+            sheet = Image.new("RGB", (W, H), (20, 23, 29))
+            draw = ImageDraw.Draw(sheet)
+            draw.rectangle([0, 0, W, hdr_h], fill=(32, 37, 46))
+            draw.text((12, 10), f"EEVEE 3-Angle Turntable: {mp.name}  (emi={emi_strength:.2f})", fill=(235, 240, 250))
+            for idx, v in enumerate(views_cfg):
+                x = pad + idx * (size + pad)
+                y_day = hdr_h + pad
+                y_dark = hdr_h + pad * 2 + size
+                sheet.paste(Image.open(v["out_day"]).convert("RGB"), (x, y_day))
+                sheet.paste(Image.open(v["out_dark"]).convert("RGB"), (x, y_dark))
+                draw.text((x + 8, y_day + 8), f"DAYLIGHT {v['name']}", fill=(20, 25, 30))
+                draw.text((x + 8, y_dark + 8), f"DARK {v['name']}", fill=(230, 235, 245))
 
         out = pathlib.Path(out_png)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -301,6 +352,7 @@ def render_eevee_dual_preview(
             "mod3": str(mp),
             "tex_png": tex_png,
             "emissive_strength": emi_strength,
+            "angles": n_angles,
             "out_png": str(out.resolve()),
         }
     finally:

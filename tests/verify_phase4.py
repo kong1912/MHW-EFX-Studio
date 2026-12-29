@@ -58,7 +58,7 @@ def test_mcp_stdio() -> dict:
     lines = [json.loads(l) for l in proc.stdout.strip().splitlines() if l.strip()]
     assert len(lines) == 3, f"Expected 3 JSON-RPC responses, got {len(lines)}: {lines}"
     assert lines[0]["result"]["serverInfo"]["name"] == "mhw-efx-studio"
-    assert len(lines[1]["result"]["tools"]) == 7
+    assert len(lines[1]["result"]["tools"]) >= 17
     call_res = json.loads(lines[2]["result"]["content"][0]["text"])
     assert call_res["total"] >= 10, call_res
     return {"tools": len(lines[1]["result"]["tools"]), "uv2_hits": call_res["total"]}
