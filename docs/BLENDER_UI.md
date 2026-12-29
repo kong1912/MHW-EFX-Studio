@@ -14,12 +14,14 @@ Browse your indexed vanilla, custom, source, and reference VFX assets without le
   - **Search box:** Space-separated terms matching filename, path, shader, or EFX attribute
   - **Toggles:** `White-RGB Masks` (tintable low-saturation textures) and `32B UV2+VC Only` (`VFX_EmissiveFog_Mt`-compatible `.mod3` meshes)
 - **Buttons:**
+  - **Auto-Load:** Automatically loads indexed results when the panel opens (reads your Blender **Default Chunk Root** and shares your workspace cache if available).
+  - **Sources (`FILE_FOLDER`):** Expand to inspect registered sources, add custom/source/reference folders via Blender's folder picker (`Add Source Folder...`), or remove a source from the index.
   - **Refresh (`FILE_REFRESH`):** Re-query SQLite with current filters.
-  - **Incremental Re-Index (`SORTTIME`):** Scan for new/changed files (uses system Python + Pillow if Blender Python doesn't have Pillow).
+  - **Incremental Re-Index (`SORTTIME`):** Scan for new/changed files (uses system Python + Pillow + `TexConv.exe` automatically when Blender Python doesn't bundle Pillow).
   - **Link to Active / Import EFX:**
     - `.uvs` → writes normalized backslash path to `UVSEQUENCE.uvsPath`
-    - `.mod3` → writes normalized backslash path to `MESH.mod3Path`
-    - `.tex` → writes to `albedoPath` / `flowmapPath` / `cubemapPath` / `lutPath`
+    - `.mod3` → writes normalized backslash path to `MESH.mod3Path` / `EMITTERSHAPEMESH.mod3Path`
+    - `.tex` → writes to `albedoPath` / `flowmapPath` / `cubemapPath` / `lutPath` (or `MATERIAL` `slotpath_*`)
     - `.efx` → imports the `.efx` file directly into the scene
     - **Safety warning:** Linking a `reference`-tagged asset shows a warning banner reminding you to replace it before shipping.
   - **Copy Path:** Copies the normalized MHW relative path (no extension, backslashes) to clipboard.
@@ -53,7 +55,7 @@ Friendly dropdown for `PARENTOPTIONS.jointNo` on the active `EFX_ENTRY` or `PARE
 
 ---
 
-## 4. `TIML Curve Presets (Studio)` (`EFX TIML` tab)
+## 4. `TIML Curve Presets (Studio)` (Dope Sheet / Graph Editor → `EFX TIML` tab)
 
 Author smooth Cubic Hermite (`transition = 3`) TIML curves in 1 click, automatically syncing native Blender F-Curves in the Graph Editor:
 

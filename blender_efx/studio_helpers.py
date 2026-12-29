@@ -174,7 +174,7 @@ class EFX_PT_studio_bone_picker(Panel):
 class EFX_PT_studio_timl_presets(Panel):
     bl_idname = "EFX_PT_studio_timl_presets"
     bl_label = "TIML Curve Presets (Studio)"
-    bl_space_type = "VIEW_3D"
+    bl_space_type = "DOPESHEET_EDITOR"
     bl_region_type = "UI"
     bl_category = "EFX TIML"
     bl_order = 5
@@ -192,12 +192,18 @@ class EFX_PT_studio_timl_presets(Panel):
         layout.operator("efx.studio_apply_timl_preset", text="Apply Curve Preset", icon="IPO_BEZIER")
 
 
+class EFX_PT_studio_timl_presets_graph(EFX_PT_studio_timl_presets):
+    bl_idname = "EFX_PT_studio_timl_presets_graph"
+    bl_space_type = "GRAPH_EDITOR"
+
+
 _CLASSES = (
     EFXStudioHelperProps,
     EFX_OT_studio_apply_bone_preset,
     EFX_OT_studio_apply_timl_preset,
     EFX_PT_studio_bone_picker,
     EFX_PT_studio_timl_presets,
+    EFX_PT_studio_timl_presets_graph,
 )
 
 

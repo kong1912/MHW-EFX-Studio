@@ -9,8 +9,10 @@ Compatible with both Blender 4.5.9 and Blender 5.3.1.
 
 from __future__ import annotations
 
+import json
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
@@ -26,16 +28,28 @@ from bpy.props import (
 )
 from bpy.types import Operator, Panel, PropertyGroup, UIList
 
+from ..efx_format.hashes import HASH_TO_NAME
 from ..studio.asset_index import (
+    add_source,
     ensure_preview,
     get_stats,
     index_sources,
+    list_sources,
+    remove_source,
     search_assets,
 )
-from ..studio.paths import STUDIO_ROOT
+from ..studio.paths import (
+    STUDIO_ROOT,
+    cache_dir,
+    default_chunk_root,
+    find_texconv,
+    index_db_path,
+)
 
 _PREVIEW_COL = None
 _PAGE_SIZE = 12
+_AUTO_REFRESH_PENDING = False
+_SOURCES_CACHE: tuple[float, list[dict]] | None = None
 
 
 def _get_preview_col():
@@ -53,6 +67,27 @@ def _clear_previews():
         except Exception:
             pass
         _PREVIEW_COL = None
+
+
+def _invalidate_sources_cache():
+    global _SOURCES_CACHE
+    _SOURCES_CACHE = None
+
+
+def _get_cached_sources() -> list[dict]:
+    """Read registered sources with a short TTL so Panel.draw() stays instant."""
+    import time
+
+    global _SOURCES_CACHE
+    now = time.monotonic()
+    if _SOURCES_CACHE is not None and (now - _SOURCES_CACHE[0]) < 2.0:
+        return _SOURCES_CACHE[1]
+    try:
+        srcs = list_sources()
+    except Exception:
+        srcs = []
+    _SOURCES_CACHE = (now, srcs)
+    return srcs
 
 
 def _load_icon_id(thumb_path: str) -> int:
@@ -76,10 +111,71 @@ def _mhw_game_path(game_path: str) -> str:
     return game_path.replace("/", "\\").strip()
 
 
+def _find_external_python() -> str | None:
+    """Locate a system Python executable (outside Blender) for Pillow/TexConv jobs."""
+    for name in ("python", "python3"):
+        exe = shutil.which(name)
+        if exe and os.path.normcase(os.path.abspath(exe)) != os.path.normcase(os.path.abspath(sys.executable)):
+            return exe
+    return shutil.which("python") or shutil.which("python3")
+
+
+def _run_studio_cli(*args: str) -> subprocess.CompletedProcess | None:
+    """Invoke the Studio CLI in an external Python process with matching DB/ChunkRoot/TexConv."""
+    py_exe = _find_external_python()
+    if not py_exe:
+        return None
+
+    env = dict(os.environ)
+    parent_dir = str(STUDIO_ROOT.parent)
+    env["PYTHONPATH"] = parent_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["MHW_EFX_STUDIO_CACHE"] = str(cache_dir())
+
+    cr = default_chunk_root()
+    if cr is not None:
+        env["MHW_CHUNK_ROOT"] = str(cr)
+
+    tc = find_texconv()
+    if tc is not None:
+        env["MHW_TEXCONV_EXE"] = str(tc)
+
+    # Use actual folder name ("efx_editor" when installed as Blender extension, "mhw_efx_studio" in repo)
+    pkg_name = STUDIO_ROOT.name
+    cmd = [py_exe, "-m", pkg_name, "--db", str(index_db_path()), *args]
+
+    kwargs: dict = {"env": env, "capture_output": True, "text": True, "check": False}
+    if os.name == "nt" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        return subprocess.run(cmd, **kwargs)
+    except Exception:
+        return None
+
+
+def _parse_json_stdout(stdout: str) -> dict | None:
+    txt = (stdout or "").strip()
+    if not txt:
+        return None
+    try:
+        return json.loads(txt)
+    except Exception:
+        # Handle any stray leading output before the JSON payload
+        idx = txt.find("{")
+        if idx >= 0:
+            try:
+                return json.loads(txt[idx:])
+            except Exception:
+                return None
+    return None
+
+
 def _refresh_results(scene) -> int:
     props = getattr(scene, "efx_asset_browser", None)
     if props is None:
         return 0
+    props.has_loaded = True
+    _invalidate_sources_cache()
+
     kind = None if props.kind_filter == "ALL" else props.kind_filter
     tag = None if props.tag_filter == "ALL" else props.tag_filter
     query = props.query.strip() or None
@@ -119,6 +215,36 @@ def _refresh_results(scene) -> int:
     if props.active_index >= len(props.items):
         props.active_index = max(0, len(props.items) - 1)
     return len(props.items)
+
+
+def _deferred_initial_refresh():
+    global _AUTO_REFRESH_PENDING
+    _AUTO_REFRESH_PENDING = False
+    try:
+        sc = getattr(bpy.context, "scene", None)
+        if sc is not None and hasattr(sc, "efx_asset_browser"):
+            if not sc.efx_asset_browser.has_loaded:
+                _refresh_results(sc)
+                wm = getattr(bpy.context, "window_manager", None)
+                if wm is not None:
+                    for win in wm.windows:
+                        for area in win.screen.areas:
+                            if area.type == "VIEW_3D":
+                                area.tag_redraw()
+    except Exception:
+        pass
+    return None
+
+
+def _schedule_initial_refresh():
+    global _AUTO_REFRESH_PENDING
+    if _AUTO_REFRESH_PENDING:
+        return
+    _AUTO_REFRESH_PENDING = True
+    try:
+        bpy.app.timers.register(_deferred_initial_refresh, first_interval=0.05)
+    except Exception:
+        _AUTO_REFRESH_PENDING = False
 
 
 def _on_filter_changed(self, context):
@@ -186,6 +312,12 @@ class EFXAssetBrowserProps(PropertyGroup):
         default=False,
         update=_on_filter_changed,
     )
+    show_sources: BoolProperty(
+        name="Sources",
+        description="Show registered asset source roots",
+        default=False,
+    )
+    has_loaded: BoolProperty(default=False, options={"SKIP_SAVE"})
     page: IntProperty(name="Page", default=0, min=0)
     total_count: IntProperty(name="Total", default=0, min=0)
     active_index: IntProperty(name="Active Asset", default=0, min=0)
@@ -241,45 +373,147 @@ class EFX_OT_asset_browser_page(Operator):
         return {"FINISHED"}
 
 
+def _run_index_sync(source_names: list[str] | None = None) -> tuple[bool, str]:
+    """Run incremental indexing (using external Python + Pillow when Blender lacks Pillow)."""
+    sources = list_sources()
+    if not sources:
+        return (
+            False,
+            "No sources configured. Set Default Chunk Root in Preferences or click Add Source.",
+        )
+
+    try:
+        import PIL  # noqa: F401
+        has_pil = True
+    except ImportError:
+        has_pil = False
+
+    if has_pil:
+        rep = index_sources(source_names=source_names)
+        return True, f"Index updated in {rep['elapsed_sec']}s ({rep['stats']['total_assets']} assets)"
+
+    cli_args = ["index"]
+    for sn in source_names or ():
+        cli_args.extend(["--source", sn])
+    proc = _run_studio_cli(*cli_args)
+    if proc is not None and proc.returncode == 0:
+        st = get_stats()
+        return True, f"Index updated ({st['total_assets']} assets)"
+
+    # Last resort: metadata-only in-process index without thumbnails
+    rep = index_sources(source_names=source_names, skip_thumbs=True, workers=1)
+    detail = ""
+    if proc is not None and proc.stderr:
+        first_err = proc.stderr.strip().splitlines()[-1]
+        detail = f" ({first_err})"
+    return (
+        False,
+        f"Indexed metadata only ({rep['stats']['total_assets']} assets); install Pillow in system Python for thumbnails{detail}",
+    )
+
+
 class EFX_OT_asset_browser_reindex(Operator):
     bl_idname = "efx.asset_browser_reindex"
     bl_label = "Incremental Re-Index"
     bl_description = "Scan registered sources for new/changed files (skips unchanged files)"
 
+    source_name: StringProperty(default="")
+
     def execute(self, context):
-        # Run via external Python if Pillow is missing in Blender Python, otherwise in-process
-        try:
-            import PIL  # noqa: F401
-            has_pil = True
-        except ImportError:
-            has_pil = False
-
-        if has_pil:
-            rep = index_sources()
-            _refresh_results(context.scene)
-            self.report({"INFO"}, f"Index updated in {rep['elapsed_sec']}s ({rep['stats']['total_assets']} assets)")
-            return {"FINISHED"}
-
-        # Fallback: invoke system python CLI so Pillow + TexConv thumbnails still build cleanly
-        env = dict(os.environ)
-        tools_dir = str(STUDIO_ROOT.parent)
-        env["PYTHONPATH"] = tools_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-        proc = subprocess.run(
-            ["python", "-m", "mhw_efx_studio", "index"],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if proc.returncode != 0:
-            # Last resort: metadata-only in-process index without thumbnails
-            rep = index_sources(skip_thumbs=True, workers=1)
-            _refresh_results(context.scene)
-            self.report({"WARNING"}, f"Indexed metadata only ({rep['stats']['total_assets']} assets); run CLI for thumbnails")
-            return {"FINISHED"}
+        src_list = [self.source_name] if self.source_name.strip() else None
+        ok, msg = _run_index_sync(src_list)
         _refresh_results(context.scene)
-        st = get_stats()
-        self.report({"INFO"}, f"Index updated ({st['total_assets']} assets)")
+        self.report({"INFO"} if ok else {"WARNING"}, msg)
+        return {"FINISHED"}
+
+
+class EFX_OT_asset_browser_add_source(Operator):
+    bl_idname = "efx.asset_browser_add_source"
+    bl_label = "Add Asset Source"
+    bl_description = "Register a folder (mod, source art, reference, or chunk root) and index its assets"
+
+    directory: StringProperty(subtype="DIR_PATH")
+    source_name: StringProperty(
+        name="Source Name",
+        description="Short unique label (leave blank to use folder name)",
+        default="",
+    )
+    tag: EnumProperty(
+        name="Tag",
+        items=[
+            ("custom", "Custom", "Your own custom mod folder"),
+            ("source", "Source Art", "External art/textures (e.g. PNG/TGA)"),
+            ("reference", "Reference", "Study/reference mod (warns before shipping)"),
+            ("vanilla", "Vanilla", "Unpacked MHW chunk_combined root"),
+        ],
+        default="custom",
+    )
+    mode: EnumProperty(
+        name="Scan Mode",
+        items=[
+            ("folder", "Recursive Folder", "Scan all VFX files (and optional images) inside folder"),
+            ("chunk_vfx", "MHW Chunk Root", "Scan vfx/ + wp/pl/common .epv3 inside chunk_combined"),
+        ],
+        default="folder",
+    )
+    include_images: BoolProperty(
+        name="Include PNG/JPG/TGA",
+        default=True,
+    )
+
+    def invoke(self, context, event):
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "source_name")
+        layout.prop(self, "tag")
+        layout.prop(self, "mode")
+        if self.mode == "folder":
+            layout.prop(self, "include_images")
+
+    def execute(self, context):
+        raw_dir = bpy.path.abspath(self.directory).strip()
+        if not raw_dir or not os.path.isdir(raw_dir):
+            self.report({"ERROR"}, f"Folder not found: {raw_dir}")
+            return {"CANCELLED"}
+        p = pathlib.Path(raw_dir).resolve()
+        name = self.source_name.strip() or p.name
+        try:
+            add_source(
+                name,
+                p,
+                tag=self.tag,
+                mode=self.mode,
+                include_images=(self.include_images if self.mode == "folder" else False),
+            )
+        except Exception as exc:
+            self.report({"ERROR"}, f"Could not add source: {exc}")
+            return {"CANCELLED"}
+
+        ok, msg = _run_index_sync([name])
+        props = context.scene.efx_asset_browser
+        props.tag_filter = self.tag
+        _refresh_results(context.scene)
+        self.report({"INFO"} if ok else {"WARNING"}, f"Added '{name}': {msg}")
+        return {"FINISHED"}
+
+
+class EFX_OT_asset_browser_remove_source(Operator):
+    bl_idname = "efx.asset_browser_remove_source"
+    bl_label = "Remove Asset Source"
+    bl_description = "Remove this source root and its entries from the local index (files on disk are untouched)"
+
+    source_name: StringProperty(default="")
+
+    def execute(self, context):
+        name = self.source_name.strip()
+        if not name:
+            return {"CANCELLED"}
+        res = remove_source(name)
+        _refresh_results(context.scene)
+        self.report({"INFO"}, f"Removed source '{name}' ({res['removed_assets']} index entries cleared)")
         return {"FINISHED"}
 
 
@@ -295,28 +529,22 @@ class EFX_OT_asset_browser_preview(Operator):
             return {"CANCELLED"}
         item = props.items[props.active_index]
         built = None
+        err_hint = ""
         try:
             import PIL  # noqa: F401
             built = ensure_preview(item.asset_id)
         except ImportError:
-            env = dict(os.environ)
-            tools_dir = str(STUDIO_ROOT.parent)
-            env["PYTHONPATH"] = tools_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-            proc = subprocess.run(
-                ["python", "-m", "mhw_efx_studio", "preview", str(item.asset_id)],
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if proc.returncode == 0:
-                import json
-                try:
-                    built = json.loads(proc.stdout).get("thumb_path")
-                except Exception:
-                    built = None
-        if not built:
-            self.report({"WARNING"}, f"Could not generate preview for {item.name}")
+            proc = _run_studio_cli("preview", str(item.asset_id))
+            if proc is not None and proc.returncode == 0:
+                payload = _parse_json_stdout(proc.stdout)
+                if payload:
+                    built = payload.get("thumb_path")
+            elif proc is not None and proc.stderr:
+                err_hint = f" ({proc.stderr.strip().splitlines()[-1]})"
+            elif proc is None:
+                err_hint = " (system Python not found on PATH)"
+        if not built or not os.path.isfile(built):
+            self.report({"WARNING"}, f"Could not generate preview for {item.name}{err_hint}")
             return {"CANCELLED"}
         item.thumb_path = built
         _load_icon_id(built)
@@ -340,6 +568,19 @@ class EFX_OT_asset_browser_copy_path(Operator):
         return {"FINISHED"}
 
 
+def _attr_type_name(attr_obj, bp) -> str:
+    """Resolve uppercase EFX attribute type name (e.g. UVSEQUENCE, MESH, MATERIAL)."""
+    try:
+        th_str = str(getattr(bp, "type_hash_str", "") or attr_obj.get("type_hash", "") or "")
+        if th_str:
+            name = HASH_TO_NAME.get(int(th_str))
+            if name:
+                return str(name)
+    except Exception:
+        pass
+    return str(getattr(bp, "type_name", "") or "")
+
+
 def _find_target_attr_and_field(active_obj, kind: str):
     """Locate the matching EFX_ATTRIBUTE object and EFXFieldItem for 1-click linking."""
     if active_obj is None:
@@ -359,7 +600,7 @@ def _find_target_attr_and_field(active_obj, kind: str):
         wanted_types = {"UVSEQUENCE"}
     elif kind == "mod3":
         wanted_names = ("mod3Path", "modPath", "modelPath")
-        wanted_types = {"MESH"}
+        wanted_types = {"MESH", "EMITTERSHAPEMESH"}
     elif kind == "tex":
         wanted_names = ("albedoPath", "flowmapPath", "cubemapPath", "lutPath")
         wanted_types = None
@@ -370,12 +611,25 @@ def _find_target_attr_and_field(active_obj, kind: str):
         bp = getattr(attr_obj, "efx_block", None)
         if bp is None:
             continue
-        tname = str(getattr(bp, "type_name", "") or "")
+        tname = _attr_type_name(attr_obj, bp)
         if wanted_types is not None and tname and tname not in wanted_types:
             continue
         for fi in bp.field_items:
             if fi.data_type == "STRING" and fi.ori_name in wanted_names:
                 return attr_obj, fi
+
+    # Fallback for .tex onto a MATERIAL attribute's slotpath_* fields
+    if kind == "tex":
+        for attr_obj in candidates:
+            bp = getattr(attr_obj, "efx_block", None)
+            if bp is None:
+                continue
+            if _attr_type_name(attr_obj, bp) != "MATERIAL":
+                continue
+            for fi in bp.field_items:
+                if fi.data_type == "STRING" and fi.ori_name.startswith("slotpath_"):
+                    return attr_obj, fi
+
     return None, None
 
 
@@ -407,7 +661,7 @@ class EFX_OT_asset_browser_link(Operator):
         if field_item is None:
             self.report(
                 {"WARNING"},
-                f"Select an EFX Entry or matching attribute (e.g. UVSEQUENCE/MESH) to link .{item.kind}",
+                f"Select an EFX Entry or matching attribute (e.g. UVSEQUENCE/MESH/MATERIAL) to link .{item.kind}",
             )
             return {"CANCELLED"}
 
@@ -436,6 +690,9 @@ class EFX_PT_asset_browser(Panel):
         layout = self.layout
         props = context.scene.efx_asset_browser
 
+        if not props.has_loaded and len(props.items) == 0:
+            _schedule_initial_refresh()
+
         # Top filter row
         row = layout.row(align=True)
         row.prop(props, "kind_filter", text="")
@@ -450,6 +707,33 @@ class EFX_PT_asset_browser(Panel):
             f_row.prop(props, "white_mask_only", toggle=True)
         if props.kind_filter in ("ALL", "mod3"):
             f_row.prop(props, "uv2_only", toggle=True)
+        f_row.prop(props, "show_sources", text="Sources", icon="FILE_FOLDER", toggle=True)
+
+        if props.show_sources:
+            sbox = layout.box()
+            srcs = _get_cached_sources()
+            if not srcs:
+                sbox.label(text="No sources registered yet", icon="INFO")
+            else:
+                for s in srcs:
+                    srow = sbox.row(align=True)
+                    srow.label(text=f"{s['name']} [{s['tag']}] ({s['asset_count']})")
+                    op_rm = srow.operator("efx.asset_browser_remove_source", text="", icon="X")
+                    op_rm.source_name = str(s["name"])
+            sbox.operator("efx.asset_browser_add_source", text="Add Source Folder...", icon="ADD")
+
+        # Helpful empty-index guidance when no hits exist yet
+        if props.total_count == 0 and len(props.items) == 0:
+            srcs = _get_cached_sources()
+            total_indexed = sum(int(s.get("asset_count", 0)) for s in srcs)
+            if not srcs:
+                hint = layout.box()
+                hint.label(text="Set Default Chunk Root in Preferences", icon="INFO")
+                hint.label(text="or click Sources -> Add Source Folder.")
+            elif total_indexed == 0:
+                hint = layout.box()
+                hint.label(text=f"{len(srcs)} source(s) ready, not indexed yet.", icon="INFO")
+                hint.operator("efx.asset_browser_reindex", text="Index Assets Now", icon="SORTTIME")
 
         # Pagination bar
         max_page = max(0, (max(1, props.total_count) - 1) // _PAGE_SIZE)
@@ -500,6 +784,8 @@ _CLASSES = (
     EFX_OT_asset_browser_refresh,
     EFX_OT_asset_browser_page,
     EFX_OT_asset_browser_reindex,
+    EFX_OT_asset_browser_add_source,
+    EFX_OT_asset_browser_remove_source,
     EFX_OT_asset_browser_preview,
     EFX_OT_asset_browser_copy_path,
     EFX_OT_asset_browser_link,
@@ -514,6 +800,9 @@ def register():
 
 
 def unregister():
+    global _AUTO_REFRESH_PENDING
+    _AUTO_REFRESH_PENDING = False
+    _invalidate_sources_cache()
     _clear_previews()
     try:
         del bpy.types.Scene.efx_asset_browser

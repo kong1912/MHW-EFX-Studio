@@ -12,8 +12,13 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 from typing import Any
+
+_STUDIO_PARENT = str(pathlib.Path(__file__).resolve().parent.parent)
+if _STUDIO_PARENT not in sys.path:
+    sys.path.insert(0, _STUDIO_PARENT)
 
 from .paths import STUDIO_ROOT, default_chunk_root, find_workspace_root, norm_game_rel
 from .tex_decode import batch_decode_tex_files, parse_tex_header
@@ -28,7 +33,8 @@ cfg = json.loads(open(cfg_path, "r", encoding="utf-8").read())
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-scene.render.engine = "BLENDER_EEVEE_NEXT" if hasattr(bpy.types, "ShaderNodeEEVEE") or bpy.app.version >= (4, 2, 0) else "BLENDER_EEVEE"
+avail_engines = {item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items}
+scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in avail_engines else "BLENDER_EEVEE"
 scene.render.resolution_x = int(cfg["size"])
 scene.render.resolution_y = int(cfg["size"])
 scene.render.resolution_percentage = 100
@@ -165,6 +171,9 @@ print("EEVEE_DUAL_OK")
 
 
 def find_blender_exe() -> pathlib.Path | None:
+    env_b = os.environ.get("MHW_BLENDER_EXE", "").strip()
+    if env_b and pathlib.Path(env_b).is_file():
+        return pathlib.Path(env_b)
     ws = find_workspace_root()
     cands = [
         ws / "tools" / "blender-4.5.9-windows-x64" / "blender.exe",
@@ -173,6 +182,9 @@ def find_blender_exe() -> pathlib.Path | None:
     for c in cands:
         if c.is_file():
             return c
+    which_b = shutil.which("blender")
+    if which_b:
+        return pathlib.Path(which_b)
     return None
 
 
@@ -197,44 +209,48 @@ def render_eevee_dual_preview(
     cr = pathlib.Path(chunk_root) if chunk_root else default_chunk_root()
     mr = pathlib.Path(mod_root) if mod_root else mp.parent
 
-    # Optional paired .mrl3 lookup for emissive strength & first texture
-    tex_png = None
-    emi_strength = 2.5
-    mrl3_cand = mp.with_suffix(".mrl3")
-    if mrl3_cand.is_file():
-        try:
-            mats = read_materials(mrl3_cand.read_bytes())
-            if mats:
-                m0 = mats[0]
-                for k, v in (m0.get("params") or {}).items():
-                    if "emissive" in k.lower() and "factor" in k.lower():
-                        if isinstance(v, (list, tuple)):
-                            peak = max(float(x) for x in v[:3])
-                            emi_strength = max(0.35, min(6.0, peak if peak > 0 else 0.35))
-                for raw_tp in (m0.get("textures") or {}).values():
-                    rel = norm_game_rel(str(raw_tp))
-                    if not rel:
-                        continue
-                    cand_rel = rel if rel.lower().endswith(".tex") else (rel + ".tex")
-                    for base in (mr / "nativePC", mr, cr):
-                        if base is None:
-                            continue
-                        tp = base / cand_rel
-                        if tp.is_file():
-                            hdr = parse_tex_header(tp.read_bytes())
-                            if hdr:
-                                dec = batch_decode_tex_files([("eevee0", tp, hdr)])
-                                info = dec.get("eevee0")
-                                if info and info.get("thumb_path"):
-                                    tex_png = info["thumb_path"]
-                            break
-                    if tex_png:
-                        break
-        except Exception:
-            pass
-
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="mhw_efx_eevee_"))
     try:
+        # Optional paired .mrl3 lookup for emissive strength & first texture (full-res into temp dir)
+        tex_png = None
+        emi_strength = 2.5
+        mrl3_cand = mp.with_suffix(".mrl3")
+        if mrl3_cand.is_file():
+            try:
+                mats = read_materials(mrl3_cand.read_bytes())
+                if mats:
+                    m0 = mats[0]
+                    for k, v in (m0.get("params") or {}).items():
+                        if "emissive" in k.lower() and "factor" in k.lower():
+                            if isinstance(v, (list, tuple)):
+                                peak = max(float(x) for x in v[:3])
+                                emi_strength = max(0.35, min(6.0, peak if peak > 0 else 0.35))
+                    for raw_tp in (m0.get("textures") or {}).values():
+                        rel = norm_game_rel(str(raw_tp))
+                        if not rel:
+                            continue
+                        cand_rel = rel if rel.lower().endswith(".tex") else (rel + ".tex")
+                        for base in (mr / "nativePC", mr, cr):
+                            if base is None:
+                                continue
+                            tp = base / cand_rel
+                            if tp.is_file():
+                                hdr = parse_tex_header(tp.read_bytes())
+                                if hdr:
+                                    dec = batch_decode_tex_files(
+                                        [("eevee0", tp, hdr)],
+                                        out_dir=tmp / "tex",
+                                        thumb_size=None,
+                                    )
+                                    info = dec.get("eevee0")
+                                    if info and info.get("thumb_path"):
+                                        tex_png = info["thumb_path"]
+                                break
+                        if tex_png:
+                            break
+            except Exception:
+                pass
+
         out_day = tmp / "day.png"
         out_dark = tmp / "dark.png"
         cfg_file = tmp / "cfg.json"

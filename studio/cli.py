@@ -99,6 +99,7 @@ def build_parser() -> argparse.ArgumentParser:
     pv.add_argument("target", type=pathlib.Path)
     pv.add_argument("--strict", action="store_true", help="Promote context-dependent warnings to FAIL.")
     pv.add_argument("--chunk-root", type=pathlib.Path, default=None, help="Override vanilla chunk_combined root.")
+    pv.add_argument("--mod-root", type=pathlib.Path, default=None, help="Optional mod nativePC/ folder when validating a single file.")
     pv.add_argument("--no-premul-check", action="store_true", help="Skip decoding additive .tex for premultiply check.")
 
     # inspect-mrl3
@@ -226,6 +227,7 @@ def main(argv: list[str] | None = None) -> int:
             strict=args.strict,
             chunk_root=args.chunk_root,
             check_additive_premul=not args.no_premul_check,
+            mod_root=args.mod_root,
         )
         _dump(res)
         return 0 if res["status"] == "PASS" else 1

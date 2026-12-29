@@ -14,18 +14,18 @@ import pathlib
 import sys
 from typing import Any
 
-_TOOLS_DIR = str(pathlib.Path(__file__).resolve().parent.parent)
-if _TOOLS_DIR not in sys.path:
-    sys.path.insert(0, _TOOLS_DIR)
+_STUDIO_DIR = str(pathlib.Path(__file__).resolve().parent)
+if _STUDIO_DIR not in sys.path:
+    sys.path.insert(0, _STUDIO_DIR)
 
-from mhw_efx_studio.studio import __version__
-from mhw_efx_studio.studio.asset_index import search_assets
-from mhw_efx_studio.studio.catalog_inspector import inspect_mrl3, inspect_ptbehavior
-from mhw_efx_studio.studio.dual_preview import render_fast_dual_preview
-from mhw_efx_studio.studio.eevee_preview import render_eevee_dual_preview
-from mhw_efx_studio.studio.timl_presets import apply_preset_to_efx_file
-from mhw_efx_studio.studio.uvs_builder import build_uvs
-from mhw_efx_studio.studio.validator import validate_vfx_target
+from studio import __version__
+from studio.asset_index import search_assets
+from studio.catalog_inspector import inspect_mrl3, inspect_ptbehavior
+from studio.dual_preview import render_fast_dual_preview
+from studio.eevee_preview import render_eevee_dual_preview
+from studio.timl_presets import apply_preset_to_efx_file
+from studio.uvs_builder import build_uvs
+from studio.validator import validate_vfx_target
 
 TOOLS = [
     {
@@ -173,8 +173,14 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> Any:
 
 
 def handle_request(req: dict[str, Any]) -> dict[str, Any] | None:
-    method = req.get("method")
+    method = str(req.get("method") or "")
+    has_id = "id" in req
     req_id = req.get("id")
+    # Per JSON-RPC 2.0 / MCP spec, notifications never receive a response
+    if not has_id or method.startswith("notifications/"):
+        return None
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": req_id, "result": {}}
     if method == "initialize":
         return {
             "jsonrpc": "2.0",
@@ -185,8 +191,6 @@ def handle_request(req: dict[str, Any]) -> dict[str, Any] | None:
                 "serverInfo": {"name": "mhw-efx-studio", "version": __version__},
             },
         }
-    if method == "notifications/initialized":
-        return None
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": TOOLS}}
     if method == "tools/call":

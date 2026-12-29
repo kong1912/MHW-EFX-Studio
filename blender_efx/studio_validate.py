@@ -17,6 +17,7 @@ from bpy.types import Operator, Panel, PropertyGroup
 
 from .add_ops import get_active_efx_root
 from . import io_tree as _io_tree
+from . import mod3_link as _mod3_link
 from ..studio.paths import default_chunk_root
 from ..studio.validator import validate_vfx_target
 
@@ -103,6 +104,13 @@ class EFX_OT_studio_validate_assets(Operator):
             self.report({"WARNING"}, "No active EFX root and no Mod Zip/Folder set")
             return {"CANCELLED"}
 
+        # Resolve the imported EFX's own nativePC/ folder so custom mod assets validate cleanly
+        mod_root = None
+        src_path = str(root_col.get("src_path", "") or "").strip()
+        if src_path:
+            efx_dir = os.path.dirname(src_path)
+            mod_root = _mod3_link.find_native_root(efx_dir) or (efx_dir if os.path.isdir(efx_dir) else None)
+
         tmp_path = None
         try:
             efx_bytes = _io_tree.export_efx_tree(root_col, recalc_timl_length=False)
@@ -119,6 +127,7 @@ class EFX_OT_studio_validate_assets(Operator):
                 strict=use_strict,
                 chunk_root=chunk_root,
                 check_additive_premul=False,
+                mod_root=mod_root,
             )
         finally:
             if tmp_path is not None:

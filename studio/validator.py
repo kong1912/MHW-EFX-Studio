@@ -33,12 +33,22 @@ if _STUDIO_PARENT not in sys.path:
 
 from efx_format.efxfile import EFXFile
 from efx_format.hashes import (
+    BILLBOARD2D,
+    BILLBOARD3D,
+    EMITTERSHAPEMESH,
     LIFE,
+    LIGHTNING,
     MATERIAL,
     MESH,
+    PLANE,
+    RGBWATER,
+    RIBBON,
     RIBBONBLADE,
     SHADERSETTINGS,
+    STRAINRIBBON,
     TONEMAPFILTER,
+    TUBELIGHT,
+    TURBULENCE,
     UVSEQUENCE,
 )
 from efx_format.material.meta import material_type_name
@@ -98,13 +108,25 @@ def _load_target_files(target: pathlib.Path) -> tuple[dict[str, bytes], str]:
 
 
 class _Resolver:
-    def __init__(self, bundled: dict[str, bytes], chunk_root: pathlib.Path | None):
+    def __init__(
+        self,
+        bundled: dict[str, bytes],
+        chunk_root: pathlib.Path | None,
+        mod_root: pathlib.Path | None = None,
+    ):
         self.bundled_lower = {k.lower(): k for k in bundled}
         self.bundled = bundled
         self.chunk_root = chunk_root
+        self.mod_roots: list[pathlib.Path] = []
+        if mod_root is not None:
+            mr = pathlib.Path(mod_root)
+            if (mr / "nativePC").is_dir():
+                self.mod_roots.append(mr / "nativePC")
+            if mr.is_dir():
+                self.mod_roots.append(mr)
 
     def resolve(self, raw_rel: str, ext: str) -> tuple[str | None, bytes | None]:
-        """Return (origin 'bundled'|'vanilla'|None, bytes_or_None)."""
+        """Return (origin 'bundled'|'mod'|'vanilla'|None, bytes_or_None)."""
         norm = norm_game_rel(raw_rel)
         if not norm:
             return None, None
@@ -112,6 +134,10 @@ class _Resolver:
         hit = self.bundled_lower.get(cand.lower())
         if hit is not None:
             return "bundled", self.bundled[hit]
+        for mr in self.mod_roots:
+            mp = mr / cand
+            if mp.is_file():
+                return "mod", mp.read_bytes()
         if self.chunk_root is not None:
             vp = self.chunk_root / cand
             if vp.is_file():
@@ -125,6 +151,9 @@ class _Resolver:
         cand = norm if norm.lower().endswith(ext) else (norm + ext)
         if cand.lower() in self.bundled_lower:
             return "bundled"
+        for mr in self.mod_roots:
+            if (mr / cand).is_file():
+                return "mod"
         if self.chunk_root is not None and (self.chunk_root / cand).is_file():
             return "vanilla"
         return None
@@ -135,10 +164,12 @@ def validate_vfx_target(
     strict: bool = False,
     chunk_root: str | pathlib.Path | None = None,
     check_additive_premul: bool = True,
+    mod_root: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Run all cross-asset VFX checks on a .zip, nativePC dir, or single VFX file."""
     tp = pathlib.Path(target)
     cr = pathlib.Path(chunk_root) if chunk_root else default_chunk_root()
+    mr = pathlib.Path(mod_root) if mod_root else None
 
     errors: list[dict[str, str]] = []
     warnings: list[dict[str, str]] = []
@@ -169,7 +200,7 @@ def validate_vfx_target(
             "checked": {},
         }
 
-    resolver = _Resolver(files, cr)
+    resolver = _Resolver(files, cr, mod_root=mr)
     counts = {"efx": 0, "epv3": 0, "uvs": 0, "mod3": 0, "mrl3": 0, "tex": 0, "shlp": 0}
 
     # Track which .tex files are referenced by additive (blendStateType == 2) EFX entries
@@ -410,9 +441,17 @@ def validate_vfx_target(
                             rel,
                             f"Entry[{ei}] RIBBONBLADE width({w:.1f}) * head.size({hsize:.2f}) = {eff_w:.1f} cm > 200 cm",
                         )
+                    raw_p = _clean_raw_path(dec.get("path") or dec.get("flowmapPath") or "")
+                    if raw_p:
+                        if _has_double_backslash(raw_p):
+                            add_err("DOUBLE_BACKSLASH", rel, f"Entry[{ei}] RIBBONBLADE flowmap double backslash: {raw_p!r}")
+                        if resolver.exists(raw_p, ".tex") is None:
+                            add_err("MISSING_TEX", rel, f"Entry[{ei}] RIBBONBLADE unresolved flowmap .tex: {raw_p}")
+                        else:
+                            entry_tex_paths.append(strip_known_ext(norm_game_rel(raw_p)).lower())
 
                 elif h == UVSEQUENCE:
-                    raw_p = _clean_raw_path(dec.get("uvsPath") or dec.get("path") or "")
+                    raw_p = _clean_raw_path(dec.get("path") or dec.get("uvsPath") or "")
                     if raw_p:
                         if _has_double_backslash(raw_p):
                             add_err("DOUBLE_BACKSLASH", rel, f"Entry[{ei}] UVSEQUENCE double backslash: {raw_p!r}")
@@ -421,22 +460,25 @@ def validate_vfx_target(
                             add_err("MISSING_UVS", rel, f"Entry[{ei}] unresolved .uvs: {raw_p}")
                         else:
                             entry_uvs_paths.append(strip_known_ext(norm_game_rel(raw_p)).lower())
-                            if origin == "vanilla" and udata:
+                            if origin in ("vanilla", "mod") and udata:
                                 um = parse_uvs_meta(udata)
                                 if um:
                                     uvs_linked_tex[strip_known_ext(norm_game_rel(raw_p)).lower()] = (
                                         um.get("linked_textures") or []
                                     )
 
-                elif h == MESH:
-                    entry_has_mesh = True
-                    for key in ("mod3Path", "modPath", "modelPath", "path"):
+                elif h in (MESH, EMITTERSHAPEMESH):
+                    if h == MESH:
+                        entry_has_mesh = True
+                    # MESH and EMITTERSHAPEMESH store the .mod3 path in 'path1' (path2 is optional .pl)
+                    for key in ("path1", "mod3Path", "modPath", "modelPath", "path"):
                         raw_p = _clean_raw_path(dec.get(key) or "")
                         if raw_p:
                             if _has_double_backslash(raw_p):
                                 add_err("DOUBLE_BACKSLASH", rel, f"Entry[{ei}] MESH double backslash: {raw_p!r}")
                             if resolver.exists(raw_p, ".mod3") is None:
                                 add_err("MISSING_MOD3", rel, f"Entry[{ei}] unresolved .mod3: {raw_p}")
+                            break
 
                 elif h == MATERIAL:
                     entry_has_material = True
@@ -452,8 +494,19 @@ def validate_vfx_target(
                                     else:
                                         entry_tex_paths.append(strip_known_ext(norm_game_rel(raw_p)).lower())
 
-                else:
-                    for key in ("flowmapPath", "albedoPath", "cubemapPath", "lutPath"):
+                elif h == TURBULENCE:
+                    raw_p = _clean_raw_path(dec.get("path") or "")
+                    if raw_p:
+                        if _has_double_backslash(raw_p):
+                            add_err("DOUBLE_BACKSLASH", rel, f"Entry[{ei}] TURBULENCE double backslash: {raw_p!r}")
+                        if resolver.exists(raw_p, ".tfa") is None:
+                            add_err("MISSING_TFA", rel, f"Entry[{ei}] TURBULENCE unresolved .tfa: {raw_p}")
+
+                elif h in (
+                    BILLBOARD2D, BILLBOARD3D, PLANE, RIBBON,
+                    STRAINRIBBON, LIGHTNING, TUBELIGHT, RGBWATER, TONEMAPFILTER,
+                ):
+                    for key in ("path", "flowmapPath", "albedoPath", "cubemapPath", "lutPath"):
                         raw_p = _clean_raw_path(dec.get(key) or "")
                         if raw_p:
                             if _has_double_backslash(raw_p):
@@ -462,6 +515,7 @@ def validate_vfx_target(
                                 add_err("MISSING_TEX", rel, f"Entry[{ei}] {key} unresolved .tex: {raw_p}")
                             else:
                                 entry_tex_paths.append(strip_known_ext(norm_game_rel(raw_p)).lower())
+                            break
 
             if entry_has_mesh and entry_has_material:
                 add_warn(
@@ -492,7 +546,12 @@ def validate_vfx_target(
 
         for g in epv.groups:
             for r in g.records:
-                for raw_p in getattr(r, "packed_paths", ()) or ():
+                paths = getattr(r, "packed_path", None)
+                if paths is None:
+                    paths = getattr(r, "packed_paths", ()) or ()
+                elif isinstance(paths, (str, bytes)):
+                    paths = (paths,)
+                for raw_p in paths:
                     raw_s = _clean_raw_path(raw_p)
                     if not raw_s:
                         continue

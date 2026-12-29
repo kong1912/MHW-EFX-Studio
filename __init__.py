@@ -80,6 +80,22 @@ def _set_chunk_root_alt_pref(self, value: str) -> None:
     _write_config("efx_editor_chunk_root_alt.txt", value)
 
 
+def _get_studio_cache_pref(self) -> str:
+    return _read_config("efx_editor_studio_cache.txt")
+
+
+def _set_studio_cache_pref(self, value: str) -> None:
+    _write_config("efx_editor_studio_cache.txt", value)
+
+
+def _get_texconv_pref(self) -> str:
+    return _read_config("efx_editor_texconv_path.txt")
+
+
+def _set_texconv_pref(self, value: str) -> None:
+    _write_config("efx_editor_texconv_path.txt", value)
+
+
 # 插件偏好设置。
 if _HAS_BPY:
     class EFX_Preferences(AddonPreferences):
@@ -114,6 +130,20 @@ if _HAS_BPY:
             subtype="DIR_PATH",
             get=_get_chunk_root_alt_pref,
             set=_set_chunk_root_alt_pref,
+        )
+        studio_cache_dir: StringProperty(
+            name="Asset Browser Cache Dir",
+            description="Optional override for MHW EFX Studio SQLite index and thumbnails (leave blank for automatic)",
+            subtype="DIR_PATH",
+            get=_get_studio_cache_pref,
+            set=_set_studio_cache_pref,
+        )
+        texconv_path: StringProperty(
+            name="TexConv.exe Path",
+            description="Optional override path to DirectXTex TexConv.exe for decoding BC-compressed .tex thumbnails",
+            subtype="FILE_PATH",
+            get=_get_texconv_pref,
+            set=_set_texconv_pref,
         )
 
         auto_check_update: BoolProperty(
@@ -168,6 +198,10 @@ if _HAS_BPY:
             layout.separator()
             box3 = layout.box()
             box3.label(text=f"MHW EFX Studio {_VERSION_LABEL}", icon="INFO")
+            box3.prop(self, "studio_cache_dir",
+                      text=("资产缓存目录（可选）" if zh else "Asset Cache Dir (Optional)"))
+            box3.prop(self, "texconv_path",
+                      text=("TexConv.exe 路径（可选）" if zh else "TexConv.exe Path (Optional)"))
             sub3 = box3.row()
             sub3.enabled = False
             sub3.label(text="Upstream auto-updater disabled to protect local fork")

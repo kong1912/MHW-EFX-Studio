@@ -17,13 +17,18 @@ if _STUDIO_PARENT not in sys.path:
 
 from efx_format.efxfile import EFXFile
 from efx_format.hashes import (
+    EMITTERSHAPEMESH,
     HASH_TO_NAME,
+    LIGHTNING,
     MATERIAL,
     MESH,
+    PLANE,
+    RGBWATER,
     RIBBON,
     RIBBONBLADE,
     STRAINRIBBON,
     TONEMAPFILTER,
+    TUBELIGHT,
     UVSEQUENCE,
 )
 from efx_format.material.meta import material_type_name
@@ -229,8 +234,12 @@ def parse_efx_meta(data: bytes) -> dict[str, Any] | None:
             elif h in (RIBBON, RIBBONBLADE, STRAINRIBBON):
                 has_ribbon = True
 
-            if h in (UVSEQUENCE, MESH, MATERIAL, RIBBONBLADE, TONEMAPFILTER) or aname in (
-                "BILLBOARD3D", "BILLBOARD2D", "PLANE", "RIBBON", "STRAINRIBBON", "COLORCORRECTFILTER"
+            if h in (
+                UVSEQUENCE, MESH, EMITTERSHAPEMESH, MATERIAL,
+                RIBBON, RIBBONBLADE, STRAINRIBBON, PLANE, LIGHTNING,
+                TUBELIGHT, RGBWATER, TONEMAPFILTER,
+            ) or aname in (
+                "BILLBOARD3D", "BILLBOARD2D", "COLORCORRECTFILTER",
             ):
                 try:
                     dec = blk.decode()
@@ -238,14 +247,16 @@ def parse_efx_meta(data: bytes) -> dict[str, Any] | None:
                     dec = None
                 if isinstance(dec, dict):
                     if h == UVSEQUENCE:
-                        p = _clean_path(dec.get("uvsPath") or dec.get("path") or "")
+                        p = _clean_path(dec.get("path") or dec.get("uvsPath") or "")
                         if p and p not in ref_uvs:
                             ref_uvs.append(p)
-                    elif h == MESH:
-                        for key in ("mod3Path", "modPath", "mrlPath", "modelPath", "path"):
+                    elif h in (MESH, EMITTERSHAPEMESH):
+                        # MESH / EMITTERSHAPEMESH store the .mod3 path in 'path1' (path2 is optional .pl)
+                        for key in ("path1", "mod3Path", "modPath", "modelPath", "path"):
                             p = _clean_path(dec.get(key) or "")
                             if p and p not in ref_mod3:
                                 ref_mod3.append(p)
+                                break
                     elif h == MATERIAL:
                         for b in dec.get("blocks") or ():
                             for st in b.get("sets") or ():
@@ -254,7 +265,7 @@ def parse_efx_meta(data: bytes) -> dict[str, Any] | None:
                                     if p and p not in ref_tex:
                                         ref_tex.append(p)
                     else:
-                        for key in ("flowmapPath", "albedoPath", "cubemapPath", "lutPath"):
+                        for key in ("path", "flowmapPath", "albedoPath", "cubemapPath", "lutPath"):
                             p = _clean_path(dec.get(key) or "")
                             if p and p not in ref_tex:
                                 ref_tex.append(p)
@@ -286,7 +297,12 @@ def parse_epv_meta(data: bytes) -> dict[str, Any] | None:
     for g in epv.groups:
         for r in g.records:
             rec_count += 1
-            for p in getattr(r, "packed_paths", ()) or ():
+            paths = getattr(r, "packed_path", None)
+            if paths is None:
+                paths = getattr(r, "packed_paths", ()) or ()
+            elif isinstance(paths, (str, bytes)):
+                paths = (paths,)
+            for p in paths:
                 cp = _clean_path(p)
                 if cp and cp not in ref_efx:
                     ref_efx.append(cp)

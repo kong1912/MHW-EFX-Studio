@@ -196,17 +196,29 @@ def thumb_cache_key(source_name: str, rel_path: str, mtime_ns: int, size: int) -
 def batch_decode_tex_files(
     items: list[tuple[str, pathlib.Path, dict[str, Any]]],
     batch_size: int = 80,
+    out_dir: pathlib.Path | None = None,
+    thumb_size: int | None = THUMB_SIZE,
 ) -> dict[str, dict[str, Any]]:
-    """Batch-decode MHW .tex files via TexConv.exe into cached PNG thumbnails + pixel stats.
+    """Batch-decode MHW .tex files via TexConv.exe into PNGs + pixel stats.
 
     items: list of (key, tex_path, parsed_header)
+    out_dir: destination directory (defaults to studio cache thumbs_dir())
+    thumb_size: resize/pad to square thumbnail when int, or keep full mip0 resolution when None
     Returns: dict[key -> {thumb_path, alpha_cov, mean_sat, mean_luma, is_white_mask, zero_alpha_max_rgb}]
     """
     from PIL import Image
 
     results: dict[str, dict[str, Any]] = {}
     tc = find_texconv()
-    tdir = thumbs_dir()
+    tdir = pathlib.Path(out_dir) if out_dir is not None else thumbs_dir()
+    tdir.mkdir(parents=True, exist_ok=True)
+
+    def _save_img(im_rgba, dest: pathlib.Path) -> pathlib.Path:
+        if thumb_size is None:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            im_rgba.convert("RGBA").save(dest, "PNG", optimize=True)
+            return dest
+        return save_thumbnail(im_rgba, dest, size=int(thumb_size))
 
     # Check already-cached thumbnails first; still compute stats if needed
     pending: list[tuple[str, pathlib.Path, dict[str, Any], pathlib.Path]] = []
@@ -229,7 +241,7 @@ def batch_decode_tex_files(
                 if off + sz <= len(data):
                     im = Image.frombytes("RGBA", (hdr["width"], hdr["height"]), data[off : off + sz])
                     stats = compute_image_stats(im)
-                    save_thumbnail(im, out_png)
+                    _save_img(im, out_png)
                     stats["thumb_path"] = str(out_png)
                     results[key] = stats
                     continue
@@ -256,7 +268,7 @@ def batch_decode_tex_files(
                     rgba[..., 3] = 255
                     im = Image.fromarray(rgba, mode="RGBA")
                     stats = compute_image_stats(im)
-                    save_thumbnail(im, out_png)
+                    _save_img(im, out_png)
                     stats["thumb_path"] = str(out_png)
                     results[key] = stats
                     continue
@@ -324,7 +336,7 @@ def batch_decode_tex_files(
                     with Image.open(decoded) as im:
                         im_rgba = im.convert("RGBA")
                         stats = compute_image_stats(im_rgba)
-                        save_thumbnail(im_rgba, out_png)
+                        _save_img(im_rgba, out_png)
                         stats["thumb_path"] = str(out_png)
                         results[key] = stats
                 except Exception:

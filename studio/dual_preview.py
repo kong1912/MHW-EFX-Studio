@@ -13,8 +13,10 @@ from __future__ import annotations
 import hashlib
 import math
 import pathlib
+import shutil
 import struct
 import sys
+import tempfile
 from typing import Any
 
 import numpy as np
@@ -192,7 +194,7 @@ def _decode_entry_textures(
             if tp is not None:
                 entry_tex_paths[ei] = tp
 
-    # Batch-decode unique .tex files
+    # Batch-decode unique .tex files into an isolated temp dir (fresh per run, never pollutes cache/thumbs)
     unique_tex: dict[str, tuple[str, pathlib.Path, dict[str, Any]]] = {}
     for tp in entry_tex_paths.values():
         k = hashlib.md5(str(tp).encode("utf-8", errors="replace")).hexdigest()[:12]
@@ -201,17 +203,22 @@ def _decode_entry_textures(
             if hdr:
                 unique_tex[k] = (k, tp, hdr)
 
-    decoded = batch_decode_tex_files(list(unique_tex.values())) if unique_tex else {}
     out_sprites: dict[int, np.ndarray] = {}
-    for ei, tp in entry_tex_paths.items():
-        k = hashlib.md5(str(tp).encode("utf-8", errors="replace")).hexdigest()[:12]
-        info = decoded.get(k)
-        if info and info.get("thumb_path") and pathlib.Path(info["thumb_path"]).is_file():
-            try:
-                im = Image.open(info["thumb_path"]).convert("RGBA")
-                out_sprites[ei] = np.asarray(im, dtype=np.float32) / 255.0
-            except Exception:
-                pass
+    if unique_tex:
+        tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix="mhw_efx_dual_"))
+        try:
+            decoded = batch_decode_tex_files(list(unique_tex.values()), out_dir=tmp_dir)
+            for ei, tp in entry_tex_paths.items():
+                k = hashlib.md5(str(tp).encode("utf-8", errors="replace")).hexdigest()[:12]
+                info = decoded.get(k)
+                if info and info.get("thumb_path") and pathlib.Path(info["thumb_path"]).is_file():
+                    try:
+                        im = Image.open(info["thumb_path"]).convert("RGBA")
+                        out_sprites[ei] = np.asarray(im, dtype=np.float32) / 255.0
+                    except Exception:
+                        pass
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
     return out_sprites, entry_additive
 
 
@@ -301,12 +308,16 @@ def render_fast_dual_preview(
                     sz = max(abs(float(sz_obj.x)), abs(float(sz_obj.y)), 6.0)
                 else:
                     sz = float(sz_obj or 20.0)
-                blend = str(getattr(it, "blend", "ALPHA") or "ALPHA").upper()
-                is_add = "ADD" in blend
+                extra = getattr(it, "extra", None) or {}
+                ek = extra.get("entry_key", ri)
+                if not isinstance(ek, int):
+                    ek = ri
+                blend = str(getattr(it, "blend", "") or "").upper()
+                is_add = ("ADD" in blend) if blend else bool(additive_by_entry.get(ek, False))
                 frame_pts.append({
                     "x": x, "y": y, "size": sz,
                     "color": (cr_c, cg_c, cb_c, ca_c),
-                    "entry_index": ri,
+                    "entry_index": ek,
                     "additive": is_add,
                 })
             snaps[f] = frame_pts
