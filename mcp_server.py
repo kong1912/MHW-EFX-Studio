@@ -32,7 +32,7 @@ from studio.asset_index import (
     search_assets,
 )
 from studio.bone_catalog import MHW_BONE_PRESETS
-from studio.catalog_inspector import inspect_mrl3, inspect_ptbehavior
+from studio.catalog_inspector import EFX_ENTRY_RECIPES, PTBEHAVIOR_GOTCHAS, SHADER_GOTCHAS, inspect_mrl3, inspect_ptbehavior
 from studio.dual_preview import render_fast_dual_preview
 from studio.eevee_preview import render_eevee_dual_preview
 from studio.inspectors import diff_efx, inspect_efx, inspect_epv3
@@ -377,6 +377,9 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> Any:
             "timl_tracks": sorted(TIML_TRACKS),
             "curve_presets": {k: {"label": v["label"], "description": v["description"]} for k, v in CURVE_PRESETS.items()},
             "tex_formats": sorted(BUILD_TEX_FORMATS),
+            "entry_recipes": EFX_ENTRY_RECIPES,
+            "shader_recipes": SHADER_GOTCHAS,
+            "ptbehavior_recipes": PTBEHAVIOR_GOTCHAS,
         }
 
     if name == "validate_vfx":

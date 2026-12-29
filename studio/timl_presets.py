@@ -36,21 +36,27 @@ _EMPTY_TIML_HEADER = b"timl" + struct.pack("<6I", 0x00020102, 0, 0, 0, 0, 0)
 
 # Curated TIML tracks: name -> (tlp_hash, dt_hash, data_type=2 float)
 TIML_TRACKS: dict[str, tuple[int, int, int]] = {
-    "Mesh.SizeX":                (0x538AF627, 0x241CAED2, 2),
-    "Mesh.SizeY":                (0x538AF627, 0x531B9E44, 2),
-    "Mesh.SizeZ":                (0x538AF627, 0xCA12CFFE, 2),
-    "Mesh.EmissiveColorRate":    (0x538AF627, 0x18C577DE, 2),
-    "Mesh.RotationX":            (0x538AF627, 0x002FF505, 2),
-    "Mesh.RotationY":            (0x538AF627, 0x7728C593, 2),
-    "Mesh.RotationZ":            (0x538AF627, 0xEE219429, 2),
-    "Billboard3D.SizeScalar":    (0x327A81AC, 0x0EBAEC37, 2),
-    "Billboard3D.SizeX":         (0x327A81AC, 0x241CAED2, 2),
-    "Billboard3D.SizeY":         (0x327A81AC, 0x531B9E44, 2),
-    "Billboard3D.ColorRate":     (0x327A81AC, 0x9F1E012E, 2),
-    "ScaleAnim.SizeScalarAdd":   (0x2A62F92E, 0xC24DF97C, 2),
-    "ScaleAnim.SizeXAdd":        (0x2A62F92E, 0x909EC047, 2),
-    "ScaleAnim.SizeYAdd":        (0x2A62F92E, 0x2822A722, 2),
-    "ScaleAnim.SizeZAdd":        (0x2A62F92E, 0x3A9708CC, 2),
+    "Mesh.SizeX":                        (0x538AF627, 0x241CAED2, 2),
+    "Mesh.SizeY":                        (0x538AF627, 0x531B9E44, 2),
+    "Mesh.SizeZ":                        (0x538AF627, 0xCA12CFFE, 2),
+    "Mesh.EmissiveColorRate":            (0x538AF627, 0x18C577DE, 2),
+    "Mesh.RotationX":                    (0x538AF627, 0x002FF505, 2),
+    "Mesh.RotationY":                    (0x538AF627, 0x7728C593, 2),
+    "Mesh.RotationZ":                    (0x538AF627, 0xEE219429, 2),
+    "Billboard3D.SizeScalar":            (0x327A81AC, 0x0EBAEC37, 2),
+    "Billboard3D.SizeX":                 (0x327A81AC, 0x241CAED2, 2),
+    "Billboard3D.SizeY":                 (0x327A81AC, 0x531B9E44, 2),
+    "Billboard3D.ColorRate":             (0x327A81AC, 0x9F1E012E, 2),
+    "ScaleAnim.SizeScalarAdd":           (0x2A62F92E, 0xC24DF97C, 2),
+    "ScaleAnim.SizeXAdd":                (0x2A62F92E, 0x909EC047, 2),
+    "ScaleAnim.SizeYAdd":                (0x2A62F92E, 0x2822A722, 2),
+    "ScaleAnim.SizeZAdd":                (0x2A62F92E, 0x3A9708CC, 2),
+    "Ribbon.ColorRate":                  (0x1436E592, 0x9F1E012E, 2),
+    "Ribbon.WidthSize":                  (0x1436E592, 0xF0DF339B, 2),
+    "Ribbon.Length":                     (0x1436E592, 0xF92E647B, 2),
+    "PlEmissive.Intensity":              (0x598272E1, 0x94BCC5CE, 2),
+    "MhPointLightBehavior.Intensity":    (0x6DA6E5D1, 0x94BCC5CE, 2),
+    "VFX_EmissiveFog_Mt.LerpAlphaBMtoEM":(0x5E8D9EE9, 0xF73B4573, 2),
 }
 
 # Curated normalized Hermite curve presets:
@@ -100,6 +106,86 @@ CURVE_PRESETS: dict[str, dict[str, Any]] = {
         "keys": [
             (0.00, 0.00, 0.2, 1.6, 3),
             (1.00, 1.00, 0.0, 0.0, 3),
+        ],
+    },
+    "staggered_overshoot_hold": {
+        "label": "Staggered Overshoot Hold (0 -> 1.1 -> 1.0 -> 0)",
+        "description": "Crisp 10% overshoot snap-in, long steady hold, fast collapse (measured across layered LS slash meshes, 38-48f)",
+        "keys": [
+            (0.000, 0.00, 2.0, 0.0, 3),
+            (0.211, 1.10, 0.0, 0.0, 3),
+            (0.316, 1.00, 0.0, 0.0, 2),
+            (0.842, 1.00, 0.0, 2.0, 3),
+            (0.974, 0.00, 0.0, 0.0, 2),
+        ],
+    },
+    "double_step_swell": {
+        "label": "Two-Stage Rift Swell (0 -> 1.1 -> 1.575 -> 1.5 -> 0)",
+        "description": "Two-beat overshoot pop-in (1.0 -> 1.5x) for dramatic multi-phase rift expansion (38-44f)",
+        "keys": [
+            (0.000, 0.000, 2.0, 0.0, 3),
+            (0.211, 1.100, 0.0, 0.0, 3),
+            (0.342, 1.575, 0.0, 0.0, 3),
+            (0.421, 1.500, 0.0, 0.0, 2),
+            (0.842, 1.500, 0.0, 2.0, 3),
+            (0.974, 0.000, 0.0, 0.0, 2),
+        ],
+    },
+    "spike_burst_decay": {
+        "label": "Ribbon Bloom Spike (0.02 -> 1.0 -> 0.10)",
+        "description": "White-hot slash spike peaking at 12.5% life (frame 5 of 40f), then glowing tail (Ribbon.ColorRate, scale=50)",
+        "keys": [
+            (0.000, 0.02, 0.0, 0.0, 2),
+            (0.125, 1.00, 0.0, 0.0, 2),
+            (0.625, 0.10, 0.0, 0.0, 2),
+        ],
+    },
+    "two_stage_blade_decay": {
+        "label": "Blade Flash Two-Stage Decay (1 -> 0.125 -> 0)",
+        "description": "Bright blade flash dropping hard to a soft lingering weapon glow (PlEmissive.Intensity, 40f, scale=100-200)",
+        "keys": [
+            (0.000, 1.000, 0.0, 0.0, 2),
+            (0.375, 0.125, 1.0, 0.0, 3),
+            (1.000, 0.000, 0.0, 0.0, 2),
+        ],
+    },
+    "crit_light_knee": {
+        "label": "Crit Light Flash Knee (1 -> 0.03 -> 0)",
+        "description": "Ultra-steep 5% impact flash into long subtle ambient falloff (MhPointLightBehavior.Intensity)",
+        "keys": [
+            (0.00, 1.00, -1.8, -1.0, 3),
+            (0.05, 0.03,  0.0,  0.0, 3),
+            (1.00, 0.00,  0.0,  0.0, 3),
+        ],
+    },
+    "elastic_wobble_x": {
+        "label": "Elastic Hit-Flare Wobble X (1.5 -> 0.5 -> 1.2 -> 1)",
+        "description": "Damped squash-and-stretch X bounce for punchy impact flares (pair with elastic_wobble_y, 30f, scale=100)",
+        "keys": [
+            (0.000, 1.50, 0.0, 0.0, 3),
+            (0.167, 0.50, 0.0, 0.0, 3),
+            (0.333, 1.20, 0.0, 0.0, 3),
+            (0.500, 1.00, 0.0, 0.0, 3),
+            (1.000, 1.00, 0.0, 0.0, 3),
+        ],
+    },
+    "elastic_wobble_y": {
+        "label": "Elastic Hit-Flare Wobble Y (0.5 -> 1.5 -> 0.7 -> 1)",
+        "description": "Anti-phase squash-and-stretch Y bounce (pair with elastic_wobble_x on Billboard3D.SizeX/Y, 30f, scale=100)",
+        "keys": [
+            (0.000, 0.50, 0.0, 0.0, 3),
+            (0.167, 1.50, 0.0, 0.0, 3),
+            (0.333, 0.70, 0.0, 0.0, 3),
+            (0.500, 1.00, 0.0, 0.0, 3),
+            (1.000, 1.00, 0.0, 0.0, 3),
+        ],
+    },
+    "linear_dissolve": {
+        "label": "Linear Dissolve (0 -> 1)",
+        "description": "Clean base-to-emissive crossfade (VFX_EmissiveFog_Mt.LerpAlphaBMtoEM, 20f slash dissolve)",
+        "keys": [
+            (0.00, 0.00, 0.0, 0.0, 2),
+            (0.95, 1.00, 0.0, 0.0, 2),
         ],
     },
 }

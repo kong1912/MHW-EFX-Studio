@@ -28,37 +28,78 @@ SHADER_GOTCHAS: dict[str, dict[str, Any]] = {
         "required_mod3_stride": 32,
         "required_mod3_blockType": "0x0f06033f",
         "required_vertex_layout": "UV1 + UV2 + BYTE_COLOR",
+        "alpha_coef_layering": "[128, 48..208 (step 16), 5, 0] — dark/under layers 48-112, core 128-160, rim/stars 176-208",
+        "hdr_afterimage_recipe": {
+            "fBaseMapFactor": [0.6, 0.6, 1.0, 0.57],
+            "fEmissiveMapFactor": [11.4, 13.2, 43.0, 0.44],
+            "fAlphaEdge": True,
+            "bEmissive": True,
+        },
         "notes": (
             "Meshes with stride=28B (missing UV2) render completely invisible in MHW. "
-            "Check fEmissiveMapFactor is non-zero for bright slashes (rift10_glow.mrl3 uses [0,0,0] "
-            "and reads dim/dark; rift10_qiliu.mrl3 uses high emissive). alphaCoef controls draw order."
+            "Check fEmissiveMapFactor is non-zero for bright slashes (dark/void layers intentionally use [0,0,0,1]). "
+            "alphaCoef byte 1 steps draw order in increments of 16 (48..208)."
         ),
+    },
+    "VFX_DistDisp_Mt": {
+        "alpha_coef_typical": [128, 96, 1, 0],
+        "recipe": {
+            "fDisplacementFactor": 25.0,
+            "fNormalFactor": 0.5,
+            "fOpacityFactor": 1.0,
+            "fDistortionAngle": 1.0,
+            "fDistortion": 0.5,
+            "bEmissive": True,
+        },
+        "notes": "Refractive glass/crystal shard shader; pair with cubemap + normal map for crisp icy facets.",
     },
     "VFX_FakeInner_Mt": {
         "notes": "Self-lit inner-core shader; verify tEmissiveMap is bound and fEmissiveMapFactor > 0.",
     },
     "VFX_DispWave_Mt": {
-        "notes": "Refraction/distortion wave shader; requires valid normal/distortion map.",
+        "alpha_coef_typical": [128, 96, 1, 0],
+        "recipe": {
+            "fDetailDisplacement": 5.0,
+            "fDistortion": 0.15,
+            "fDistortionAngle": 1.0,
+            "fOpacityFactor": 2.0,
+            "fNormalFactor": 0.5,
+        },
+        "notes": "Refraction/shockwave distortion ring shader; requires valid normal/distortion map.",
     },
     "VFX_Water_Mt": {
-        "notes": "Liquid VFX shader; check normal/flow maps and alphaCoef transparency flags.",
+        "alpha_coef_typical": [128, 96, 1, 0],
+        "recipe": {
+            "fDistortion": 0.25,
+            "fNormalFactor": 1.0,
+            "fRimRate": 1.0,
+            "fRimOpacityPow": 0.75,
+            "fRimOpacityFactor": 2.0,
+        },
+        "notes": "Liquid / icy sheen VFX shader; check normal/flow maps and fRimOpacityFactor for crisp silhouette.",
+    },
+    "Uber_Mt": {
+        "alpha_coef_typical": [128, 96, 4, 0],
+        "notes": "Non-VFX HDR emissive weapon/crystal shader; fEmissiveMapFactor 7-25 (up to 120 on flash cores) + fAnimEmitMin/Speed/Wave for animated glow.",
     },
 }
 
 PTBEHAVIOR_GOTCHAS: dict[str, dict[str, Any]] = {
     "MhPointLightBehavior": {
         "safe_hints": {
-            "mRadius": "Light falloff radius in cm (typical weapon flash: 250-900 cm).",
-            "mEffectiveRadius": "Effective culling radius in cm (keep >= mRadius).",
-            "mPriority": "Light slot priority; higher values survive light culling.",
+            "mRadius": "Light falloff radius in cm (tight crit sparkle: 50, weapon flash: 100-250, arena strike: 3000-4000).",
+            "mEffectiveRadius": "Effective culling radius in cm (keep >= mRadius; crit: 200, weapon: 300-900, arena: 4000).",
+            "mIntensity": "Base intensity 30-200 (or animate 1000->30->0 with crit_light_knee TIML preset).",
+            "mShadowCast": "Keep 0 on fast weapon flashes for performance.",
         },
-        "notes": "Dynamic point light attached to particle; remember to set finite LIFE on attack calls.",
+        "notes": "Dynamic point light attached to particle; always set finite LIFE on attack calls.",
     },
     "nEffect::MhEffectDecalBehavior": {
         "safe_hints": {
-            "mBlendFactor": "Opacity/strength of ground/surface decal.",
-            "mEmissiveMapFactorIntensity": "Self-glow intensity for glowing ground scars/frost.",
-            "mShadingMode": "Wrong shading mode with dark albedo causes flat black-mud decals.",
+            "mRange": "Slash scar: [5, 850, 100]; circular crater/ice decal: [60-200, 60-200, 60-100].",
+            "mPriority": "Draw priority 101-103.",
+            "mEmissiveMapFactorIntensity": "Self-glow intensity (e.g. 100.0 for glowing ground scars/frost).",
+            "mShadingMode": "Use 1 with glowing/emissive maps; unlit dark albedo without emissive looks like flat black mud.",
         },
         "notes": (
             "Surface-projected decal. Avoid unlit dark albedo + high alpha without emissive "
@@ -67,10 +108,41 @@ PTBEHAVIOR_GOTCHAS: dict[str, dict[str, Any]] = {
     },
     "nEffect::RadialBlurFilterBehavior": {
         "safe_hints": {
-            "mBlurWidth": "Screen radial blur width (keep subtle, e.g. 0.02-0.08, for short impact hits).",
-            "mBlurStart": "Inner clear radius before blur ramps in.",
+            "mBlurWidth": "Negative values (-0.01 to -0.07) pull streaks inward toward center (standard across high-quality LS mods).",
+            "mMode": "4 with mColor=[1.5,1.5,1.5,1] for punchy white snap; 1 with mBlurWidth=-0.07 for heavy hit.",
+            "mStartZ": "0 for full-screen snap, or 300..1000 for distance-gated bloom blur.",
         },
         "notes": "Screen-space post-process filter; keep lifespan short (<= 15 frames) to avoid motion sickness.",
+    },
+}
+
+# Curated reusable EFX Entry Archetypes distilled from high-quality LS reference mods (zero third-party paths)
+EFX_ENTRY_RECIPES: dict[str, dict[str, Any]] = {
+    "layered_timed_mesh": {
+        "stack": ["TRANSFORM3D", "PARENTOPTIONS", "SPAWN", "LIFE", "UVCONTROL", "MESH"],
+        "jointNo": -1,
+        "life": {"typeFlag": 1, "appear": 0, "keep": 40, "vanish": 0},
+        "notes": "Pair multiple staggered layers with staggered_overshoot_hold on Mesh.SizeY and alpha_coef byte1 stepped by 16.",
+    },
+    "flow_refracted_ribbonblade": {
+        "stack": ["TRANSFORM3D", "PARENTOPTIONS", "SPAWN", "LIFE", "RIBBONBLADE", "UVSEQUENCE", "ALPHACORRECTION", "SHADERSETTINGS"],
+        "blendStateType": 2,
+        "life": {"typeFlag": 10, "appear": 0, "keep": 1, "vanish": 24, "indefiniteLifespan": 1},
+        "ribbonblade": {"width": 35.0, "length": 5, "interpolationCount": 4, "emissiveStrength": 150.0, "enableFlowmap": 1, "flowSpeed": 0.18},
+        "notes": "Keep width * head.size <= 200 cm; optionally add RGBFIRE or REFRACTION for heat/ice distortion trails.",
+    },
+    "dissolve_burst_mesh": {
+        "stack": ["TRANSFORM3D", "PARENTOPTIONS", "SPAWN", "LIFE", "MESH", "ROTATEANIM", "SCALEANIM", "MATERIAL"],
+        "jointNo": -1,
+        "life": {"typeFlag": 7, "appear": 5, "keep": 0, "vanish": 7},
+        "notes": "Fast impact burst mesh; pair with linear_dissolve on VFX_EmissiveFog_Mt.LerpAlphaBMtoEM.",
+    },
+    "depth_faded_billboard_burst": {
+        "stack": ["TRANSFORM3D", "PARENTOPTIONS", "SPAWN", "LIFE", "FADEBYDEPTH", "EMITTERSHAPE3D", "VELOCITY3D", "BILLBOARD3D", "SCALEANIM", "UVSEQUENCE", "SHADERSETTINGS", "REFRACTION"],
+        "blendStateType": 2,
+        "jointNo": -1,
+        "life": {"typeFlag": 1, "appear": 0, "keep": 20, "vanish": 30},
+        "notes": "Soft depth-faded sparks/shards burst; pair Billboard3D.SizeX/Y with elastic_wobble_x/y for snappy impact flares.",
     },
 }
 

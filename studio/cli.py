@@ -31,7 +31,7 @@ from .asset_index import (
     search_assets,
 )
 from .bone_catalog import MHW_BONE_PRESETS
-from .catalog_inspector import inspect_mrl3, inspect_ptbehavior
+from .catalog_inspector import EFX_ENTRY_RECIPES, PTBEHAVIOR_GOTCHAS, SHADER_GOTCHAS, inspect_mrl3, inspect_ptbehavior
 from .dual_preview import render_fast_dual_preview
 from .eevee_preview import render_eevee_dual_preview
 from .inspectors import diff_efx, inspect_efx, inspect_epv3
@@ -429,6 +429,9 @@ def main(argv: list[str] | None = None) -> int:
             "timl_tracks": sorted(TIML_TRACKS),
             "curve_presets": {k: {"label": v["label"], "description": v["description"]} for k, v in CURVE_PRESETS.items()},
             "tex_formats": sorted(BUILD_TEX_FORMATS),
+            "entry_recipes": EFX_ENTRY_RECIPES,
+            "shader_recipes": SHADER_GOTCHAS,
+            "ptbehavior_recipes": PTBEHAVIOR_GOTCHAS,
         })
         return 0
 
