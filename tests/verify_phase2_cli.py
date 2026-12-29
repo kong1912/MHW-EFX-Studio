@@ -72,14 +72,14 @@ def main() -> int:
         (bad_dir / "vfx" / "mod").mkdir(parents=True, exist_ok=True)
         (bad_dir / "wp" / "swo" / "epv").mkdir(parents=True, exist_ok=True)
 
-        # 3a. Bad UVS (type=0, dynamic=0)
+        # 3a. Bad UVS (type=0, two frames with dynamic=0)
         bad_uvs = UVSFile(
-            groups=[UVSGroup(frames=[UVSFrame((0, 0), (1, 1))], path_indices=[0], map_count=1, dynamic=0, _frame_indices=[0])],
+            groups=[UVSGroup(frames=[UVSFrame((0, 0), (0.5, 1)), UVSFrame((0.5, 0), (1, 1))], path_indices=[0], map_count=1, dynamic=0, _frame_indices=[0, 1])],
             strings=[UVSString(path=r"vfx\dds\cm\cm_hahen\cm_hahen_005_BM", type=0)],
         )
         (bad_dir / "vfx" / "uvs" / "broken.uvs").write_bytes(bad_uvs.serialize())
 
-        # 3b. Bad MOD3 paired with VFX_EmissiveFog_Mt (28B pulse.mod3 paired with rift10_glow.mrl3)
+        # 3b. 28B pulse.mod3 (no vertex colour) with rift10_glow.mrl3 (fVertexAlpha on): was invisible in game
         pulse_matches = list((WS_DIR / "study" / "dimcirui_research").rglob("pulse.mod3"))
         glow_matches = list((WS_DIR / "study" / "dimcirui_research").rglob("rift10_glow.mrl3"))
         if pulse_matches and glow_matches:
@@ -108,7 +108,7 @@ def main() -> int:
             assert res_mrl["material_count"] >= 1
             m0 = res_mrl["materials"][0]
             assert m0["shader_name"] == "VFX_EmissiveFog_Mt", m0
-            assert m0["shader_requirements"].get("required_mod3_stride") == 32, m0
+            assert m0["shader_requirements"].get("recommended_mod3_stride") == 32, m0
             assert any("zero emissive" in g.lower() for g in m0["gotchas"]), m0
 
         # 5. inspect-ptbehavior on vanilla wp03_004.efx

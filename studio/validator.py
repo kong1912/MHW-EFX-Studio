@@ -4,11 +4,10 @@ Validates a mod .zip, unpacked nativePC/ directory, or single VFX file against
 proven MHW: Iceborne invariants:
   Hard FAILs:
     - ZIP CRC corruption / invalid binary headers (MOD3, MRL3, TEX, UVS, EFX, EPV3)
-    - MOD3 paired with VFX_EmissiveFog_Mt missing 32B UV1+UV2+BYTE_COLOR (0x0f06033f)
-    - UVS with UVSString.type == 0 or invalid/zero UVSGroup.dynamic on animated flipbooks
-    - Unresolvable .efx/.uvs/.mod3/.mrl3/.tex paths or double backslashes (\\\\)
-    - TEX non-PoT or missing mip chain (except format 2 VAT _VM.tex)
-    - Additive (blendStateType == 2) TEX with non-black RGB where alpha == 0
+    - UVS with UVSString.type == 0 or zero UVSGroup.dynamic on multi-frame flipbooks
+    - Unresolvable .efx/.uvs/.mod3/.mrl3/.tex paths used by a live layer, or double
+      backslashes (\\\\)
+    - TEX non-PoT (except format 2 VAT _VM.tex)
     - Custom weapon class table hm_wpNN_XX.epv3 missing matching hm_wpNN_XX.epvsp
   Context-dependent WARNs (promoted to FAIL with strict=True):
     - MRL3 on emissive VFX shader with fEmissiveMapFactor == [0, 0, 0]
@@ -16,6 +15,15 @@ proven MHW: Iceborne invariants:
     - .shlp files or TONEMAPFILTER (B&W LUT) blocks present
     - LIFE.indefiniteLifespan == 1 in one-shot weapon attack .efx
     - MESH entry carrying a MATERIAL block (overrides .mrl3 textures)
+    - VFX_EmissiveFog_Mt with fVertexAlpha on, but no vertex colour in the MOD3
+      (hard FAIL for the 28B UV1+UV2 layout, which was invisible in game)
+    - Single-frame UVSGroup with dynamic == 0, single-mip TEX (ui/ is skipped)
+    - Additive (blendStateType == 2) TEX with non-black RGB where alpha == 0
+    - Missing files that nothing live uses: switched-off layers, unused UVS strings
+    - Live MESH whose .mod3 is absent from an existing vanilla folder (draws nothing)
+
+Vanilla files (chunk_combined, 2026-12-29) are the reference for what is an error:
+they use the "warn" patterns above, so those cannot be proof of a broken mod.
 """
 
 from __future__ import annotations
@@ -57,13 +65,17 @@ from efx_format.timl import parse_timl
 from efx_format.uvs import UVSFile
 from epv_format.epv import EPVFile
 
-from .parsers import BLOCKTYPE_UV1_UV2_BYTECOLOR_32B, parse_mod3_meta, parse_uvs_meta
+from .parsers import parse_mod3_meta, parse_uvs_meta
 from .paths import default_chunk_root, norm_game_rel, strip_known_ext
 from .tex_decode import batch_decode_tex_files, parse_tex_header
 
 _CUSTOM_WP_EPV_RE = re.compile(
     r"^(wp/[^/]+)/epv/(hm_wp\d+(?:mus)?_\d+)\.epv3$", re.IGNORECASE
 )
+# MOD3 vertex layouts that carry BYTE_COLOR (32B UV1+UV2+colour, 28B UV1+colour).
+# Every vanilla VFX_EmissiveFog_Mt material with fVertexAlpha on has one of these.
+_VERTEX_COLOUR_BLOCK_TYPES = frozenset({"0x0f06033f", "0x818904dc"})
+_UV2_NO_COLOUR_BLOCK_TYPE = "0xa5104ca0"  # 28B, UV1+UV2, no vertex colour
 _ALWAYS_ON_NAME_HINTS = ("always", "aura", "idle", "sheath", "gauge", "glow", "stay", "loop", "buf", "buff")
 
 
@@ -75,6 +87,48 @@ def _clean_raw_path(val: Any) -> str:
 
 def _has_double_backslash(raw: str) -> bool:
     return "\\\\" in raw
+
+
+def _live_entry_indices(efx: EFXFile) -> set[int]:
+    """Main entries the game can start.
+
+    Without a Play section only direct-trigger (EOF) entries can start: vanilla weapon
+    files never have a non-direct entry there. With a Play section, treat all as live.
+    """
+    if getattr(efx, "play", None):
+        return set(range(len(efx.main)))
+    return set(getattr(efx, "eof_ints", ()) or ())
+
+
+def _uvs_sequence_picks(files: dict[str, bytes]) -> dict[str, set[int] | None]:
+    """UVS stem -> sequence numbers that live layers in this mod play (None = any)."""
+    picks: dict[str, set[int] | None] = {}
+    for rel, data in files.items():
+        if not rel.lower().endswith(".efx"):
+            continue
+        try:
+            efx = EFXFile.parse(data)
+        except Exception:
+            continue  # reported as EFX_PARSE later
+        live = _live_entry_indices(efx)
+        for ei, entry in enumerate(efx.main):
+            for blk in getattr(entry, "attr_blocks", None) or ():
+                if int(blk.type_hash) != UVSEQUENCE:
+                    continue
+                try:
+                    dec = blk.decode()
+                    raw = _clean_raw_path(dec.get("path") or dec.get("uvsPath") or "")
+                    seq, jitter = int(dec["sequenceNo"]), int(dec["sequenceNoJitter"])
+                except Exception:
+                    continue
+                stem = strip_known_ext(norm_game_rel(raw)).lower()
+                if ei not in live:
+                    picks.setdefault(stem, set())
+                elif jitter or seq < 0 or picks.get(stem, set()) is None:
+                    picks[stem] = None
+                else:
+                    picks.setdefault(stem, set()).add(seq)
+    return picks
 
 
 def _load_target_files(target: pathlib.Path) -> tuple[dict[str, bytes], str]:
@@ -109,6 +163,8 @@ def _load_target_files(target: pathlib.Path) -> tuple[dict[str, bytes], str]:
 
 
 class _Resolver:
+    """Find a referenced file in the mod, an optional mod root, then vanilla."""
+
     def __init__(
         self,
         bundled: dict[str, bytes],
@@ -144,6 +200,15 @@ class _Resolver:
             if vp.is_file():
                 return "vanilla", vp.read_bytes()
         return None, None
+
+    def in_vanilla_folder(self, raw_rel: str) -> bool:
+        """True when the folder is vanilla and the mod bundles nothing in it."""
+        folder = norm_game_rel(raw_rel).rpartition("/")[0]
+        if not folder or self.chunk_root is None:
+            return False
+        if any(k.rpartition("/")[0] == folder.lower() for k in self.bundled_lower):
+            return False
+        return (self.chunk_root / folder).is_dir()
 
     def exists(self, raw_rel: str, ext: str) -> str | None:
         norm = norm_game_rel(raw_rel)
@@ -206,8 +271,8 @@ def validate_vfx_target(
 
     # Track which .tex files are referenced by additive (blendStateType == 2) EFX entries
     additive_tex_refs: dict[str, list[str]] = {}
-    # Track which .mod3 files pair with VFX_EmissiveFog_Mt
-    mrl3_emissive_fog_stems: set[str] = set()
+    # Track which .mod3 files pair with VFX_EmissiveFog_Mt that reads vertex alpha
+    mrl3_vertex_alpha_stems: set[str] = set()
     # Cache parsed UVS linked textures
     uvs_linked_tex: dict[str, list[str]] = {}
 
@@ -236,8 +301,8 @@ def validate_vfx_target(
             sh = int(m["mmtr_hash"])
             sname = material_type_name(sh) or f"0x{sh:08x}"
             is_efog = "EmissiveFog" in sname
-            if is_efog:
-                mrl3_emissive_fog_stems.add(stem)
+            if is_efog and (m.get("params") or {}).get("fVertexAlpha"):
+                mrl3_vertex_alpha_stems.add(stem)
 
             # Check texture references inside MRL3
             for slot, raw_tp in (m.get("textures") or {}).items():
@@ -283,23 +348,24 @@ def validate_vfx_target(
         stem = strip_known_ext(rel).lower()
         if resolver.exists(strip_known_ext(rel), ".mrl3") is None:
             add_err("MOD3_MISSING_MRL3", rel, f"MOD3 has no paired .mrl3 ({strip_known_ext(rel)}.mrl3 not found in mod or vanilla)")
-        mat_names_joined = " ".join(meta.get("materials") or ())
-        needs_emissive_fog = (stem in mrl3_emissive_fog_stems) or ("VFX_EmissiveFog_Mt" in mat_names_joined)
-
-        if needs_emissive_fog:
-            bad_strides = [s for s in meta["strides"] if s != 32]
-            bad_btypes = [bt for bt in meta["block_types"] if bt.lower() != f"0x{BLOCKTYPE_UV1_UV2_BYTECOLOR_32B:08x}"]
-            if bad_strides or bad_btypes or not meta["has_uv2_bytecolor"]:
-                add_err(
+        if stem in mrl3_vertex_alpha_stems:
+            block_types = {str(bt).lower() for bt in meta["block_types"]}
+            if not block_types & _VERTEX_COLOUR_BLOCK_TYPES:
+                # The recorded invisible-slash bug is the 28B layout; 24B meshes with the same
+                # setting ship in a sword that works in game, so those only warn.
+                report = add_err if _UV2_NO_COLOUR_BLOCK_TYPE in block_types else add_warn
+                report(
                     "MOD3_UV2_LAYOUT",
                     rel,
                     (
-                        f"VFX_EmissiveFog_Mt mesh requires stride=32B and blockType=0x0f06033f "
-                        f"(UV1+UV2+BYTE_COLOR), got strides={meta['strides']} blockTypes={meta['block_types']}"
+                        "VFX_EmissiveFog_Mt has fVertexAlpha on, but no mesh has vertex colour "
+                        f"(blockTypes={meta['block_types']}); vanilla always pairs them. "
+                        "If the mesh is invisible in game, add a vertex colour layer or turn fVertexAlpha off"
                     ),
                 )
 
     # 4. Check .uvs files
+    sequence_picks = _uvs_sequence_picks(files)
     for rel, data in sorted(files.items()):
         if not rel.lower().endswith(".uvs"):
             continue
@@ -325,7 +391,13 @@ def validate_vfx_target(
             )
 
         for gi, (dyn, fcnt) in enumerate(zip(meta["group_dynamics"], meta["frame_counts"])):
-            if fcnt > 0 and dyn == 0:
+            if fcnt == 1 and dyn == 0:
+                add_warn(
+                    "UVS_DYNAMIC_ZERO",
+                    rel,
+                    f"UVSGroup[{gi}] is a single frame with dynamic=0 (some vanilla files do this; standard is 4)",
+                )
+            elif fcnt > 1 and dyn == 0:
                 add_err(
                     "UVS_DYNAMIC_ZERO",
                     rel,
@@ -340,6 +412,16 @@ def validate_vfx_target(
 
         # Check linked textures resolve
         u = UVSFile.parse(data)
+        # Files outside the mod can also play a replaced vanilla .uvs, so count every group then
+        picked = sequence_picks.get(strip_known_ext(rel).lower())
+        if cr is not None and (cr / rel).is_file():
+            picked = None
+        used_strings = {
+            int(i)
+            for gi, g in enumerate(u.groups)
+            if g.frames and (picked is None or gi in picked)
+            for i in (g.path_indices or ())
+        }
         for si, s in enumerate(u.strings):
             raw_s = _clean_raw_path(s.path)
             if not raw_s:
@@ -347,7 +429,10 @@ def validate_vfx_target(
             if _has_double_backslash(raw_s):
                 add_err("DOUBLE_BACKSLASH", rel, f"UVS string[{si}] contains double backslash: {raw_s!r}")
             if resolver.exists(raw_s, ".tex") is None:
-                add_err("MISSING_TEX", rel, f"UVS string[{si}] unresolved .tex: {raw_s}")
+                if si in used_strings:
+                    add_err("MISSING_TEX", rel, f"UVS string[{si}] unresolved .tex: {raw_s}")
+                else:
+                    add_warn("MISSING_TEX", rel, f"UVS string[{si}] unresolved .tex, but no live layer in this mod plays it: {raw_s}")
 
     # 5. Check .tex headers (dimensions, PoT, mip chains)
     bundled_tex_headers: dict[str, dict[str, Any]] = {}
@@ -361,14 +446,15 @@ def validate_vfx_target(
             continue
         bundled_tex_headers[rel] = hdr
         is_vat = hdr["format_id"] == 2 or rel.lower().endswith("_vm.tex")
+        is_ui = norm_game_rel(rel).lower().startswith("ui/")  # vanilla UI has no mip chains
         if not is_vat:
             if not hdr["is_pot"]:
                 add_err("TEX_NON_POT", rel, f"Non-power-of-two VFX texture: {hdr['width']}x{hdr['height']}")
-            if hdr["mips"] <= 1 and max(hdr["width"], hdr["height"]) >= 16:
-                add_err(
+            if not is_ui and hdr["mips"] <= 1 and max(hdr["width"], hdr["height"]) >= 16:
+                add_warn(
                     "TEX_SINGLE_MIP",
                     rel,
-                    f"1-mip VFX texture ({hdr['width']}x{hdr['height']}) will look blocky/sparkle at distance",
+                    f"1-mip texture ({hdr['width']}x{hdr['height']}) can look blocky/sparkle at distance",
                 )
         if hdr["mip0_off"] + hdr["mip0_size"] > len(data):
             add_err(
@@ -402,9 +488,16 @@ def validate_vfx_target(
 
         direct_set = set(getattr(efx, "eof_ints", ()) or ())
         lower_name = pathlib.Path(rel).name.lower()
+        live = _live_entry_indices(efx)
         looks_always_on = any(h in lower_name for h in _ALWAYS_ON_NAME_HINTS)
 
         for ei, entry in enumerate(efx.main):
+            def add_missing(code: str, msg: str, _live: bool = ei in live) -> None:
+                if _live:
+                    add_err(code, rel, msg)
+                else:
+                    add_warn(code, rel, f"{msg} (layer is switched off, so it is never drawn)")
+
             # Validate TIML integrity when present
             t_bytes = getattr(entry, "timl_bytes", b"") or b""
             t_len = int(getattr(entry, "timl_length", 0))
@@ -477,7 +570,7 @@ def validate_vfx_target(
                         if _has_double_backslash(raw_p):
                             add_err("DOUBLE_BACKSLASH", rel, f"Entry[{ei}] RIBBONBLADE flowmap double backslash: {raw_p!r}")
                         if resolver.exists(raw_p, ".tex") is None:
-                            add_err("MISSING_TEX", rel, f"Entry[{ei}] RIBBONBLADE unresolved flowmap .tex: {raw_p}")
+                            add_missing("MISSING_TEX", f"Entry[{ei}] RIBBONBLADE unresolved flowmap .tex: {raw_p}")
                         else:
                             entry_tex_paths.append(strip_known_ext(norm_game_rel(raw_p)).lower())
 
@@ -488,7 +581,7 @@ def validate_vfx_target(
                             add_err("DOUBLE_BACKSLASH", rel, f"Entry[{ei}] UVSEQUENCE double backslash: {raw_p!r}")
                         origin, udata = resolver.resolve(raw_p, ".uvs")
                         if origin is None:
-                            add_err("MISSING_UVS", rel, f"Entry[{ei}] unresolved .uvs: {raw_p}")
+                            add_missing("MISSING_UVS", f"Entry[{ei}] unresolved .uvs: {raw_p}")
                         else:
                             entry_uvs_paths.append(strip_known_ext(norm_game_rel(raw_p)).lower())
                             if origin in ("vanilla", "mod") and udata:
@@ -508,7 +601,15 @@ def validate_vfx_target(
                             if _has_double_backslash(raw_p):
                                 add_err("DOUBLE_BACKSLASH", rel, f"Entry[{ei}] MESH double backslash: {raw_p!r}")
                             if resolver.exists(raw_p, ".mod3") is None:
-                                add_err("MISSING_MOD3", rel, f"Entry[{ei}] unresolved .mod3: {raw_p}")
+                                msg = f"Entry[{ei}] unresolved .mod3: {raw_p}"
+                                if ei in live and resolver.in_vanilla_folder(raw_p):
+                                    add_warn(
+                                        "MISSING_MOD3",
+                                        rel,
+                                        f"{msg} (draws nothing: fine if hidden on purpose, else fix the path)",
+                                    )
+                                else:
+                                    add_missing("MISSING_MOD3", msg)
                             break
 
                 elif h == MATERIAL:
@@ -521,7 +622,7 @@ def validate_vfx_target(
                                     if _has_double_backslash(raw_p):
                                         add_err("DOUBLE_BACKSLASH", rel, f"Entry[{ei}] MATERIAL double backslash: {raw_p!r}")
                                     if resolver.exists(raw_p, ".tex") is None:
-                                        add_err("MISSING_TEX", rel, f"Entry[{ei}] MATERIAL unresolved .tex: {raw_p}")
+                                        add_missing("MISSING_TEX", f"Entry[{ei}] MATERIAL unresolved .tex: {raw_p}")
                                     else:
                                         entry_tex_paths.append(strip_known_ext(norm_game_rel(raw_p)).lower())
 
@@ -531,7 +632,7 @@ def validate_vfx_target(
                         if _has_double_backslash(raw_p):
                             add_err("DOUBLE_BACKSLASH", rel, f"Entry[{ei}] TURBULENCE double backslash: {raw_p!r}")
                         if resolver.exists(raw_p, ".tfa") is None:
-                            add_err("MISSING_TFA", rel, f"Entry[{ei}] TURBULENCE unresolved .tfa: {raw_p}")
+                            add_missing("MISSING_TFA", f"Entry[{ei}] TURBULENCE unresolved .tfa: {raw_p}")
 
                 elif h in (
                     BILLBOARD2D, BILLBOARD3D, PLANE, RIBBON,
@@ -543,7 +644,7 @@ def validate_vfx_target(
                             if _has_double_backslash(raw_p):
                                 add_err("DOUBLE_BACKSLASH", rel, f"Entry[{ei}] {key} double backslash: {raw_p!r}")
                             if resolver.exists(raw_p, ".tex") is None:
-                                add_err("MISSING_TEX", rel, f"Entry[{ei}] {key} unresolved .tex: {raw_p}")
+                                add_missing("MISSING_TEX", f"Entry[{ei}] {key} unresolved .tex: {raw_p}")
                             else:
                                 entry_tex_paths.append(strip_known_ext(norm_game_rel(raw_p)).lower())
                             break
@@ -635,12 +736,12 @@ def validate_vfx_target(
                     if int(stats.get("zero_alpha_max_rgb", 0)) > 16:
                         rel = rel_by_key[key]
                         users = ", ".join(additive_tex_refs[strip_known_ext(rel).lower()][:3])
-                        add_err(
+                        add_warn(
                             "ADDITIVE_NON_PREMUL",
                             rel,
                             (
                                 f"Additive texture has bright RGB (max={stats['zero_alpha_max_rgb']}) where alpha==0 "
-                                f"(glows as pale rectangle in game; used by {users})"
+                                f"(can glow as a pale rectangle; many vanilla textures do this; used by {users})"
                             ),
                         )
         finally:

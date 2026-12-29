@@ -25,9 +25,9 @@ from efx_format.ptbehavior.names import PTBEHAVIOR_NAMES
 
 SHADER_GOTCHAS: dict[str, dict[str, Any]] = {
     "VFX_EmissiveFog_Mt": {
-        "required_mod3_stride": 32,
-        "required_mod3_blockType": "0x0f06033f",
-        "required_vertex_layout": "UV1 + UV2 + BYTE_COLOR",
+        "recommended_mod3_stride": 32,
+        "recommended_mod3_blockType": "0x0f06033f",
+        "recommended_vertex_layout": "UV1 + UV2 + BYTE_COLOR (vertex colour is needed when fVertexAlpha is on)",
         "alpha_coef_layering": "[128, 48..208 (step 16), 5, 0] — dark/under layers 48-112, core 128-160, rim/stars 176-208",
         "hdr_afterimage_recipe": {
             "fBaseMapFactor": [0.6, 0.6, 1.0, 0.57],
@@ -36,7 +36,8 @@ SHADER_GOTCHAS: dict[str, dict[str, Any]] = {
             "bEmissive": True,
         },
         "notes": (
-            "Meshes with stride=28B (missing UV2) render completely invisible in MHW. "
+            "With fVertexAlpha on, give the mesh vertex colour (32B 0x0f06033f or 28B 0x818904dc): "
+            "28B 0xa5104ca0 without it was invisible in MHW. With fVertexAlpha off, 24B and 28B layouts are fine. "
             "Check fEmissiveMapFactor is non-zero for bright slashes (dark/void layers intentionally use [0,0,0,1]). "
             "alphaCoef byte 1 steps draw order in increments of 16 (48..208)."
         ),
